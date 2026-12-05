@@ -177,7 +177,7 @@ async function onSubmit(): Promise<void> {
         class="pform__hint"
         :class="{ 'pform__hint--error': errorFor('fullName') }"
       >
-        {{ errorFor('fullName') ?? 'Required — everything else is optional (FR-4.1).' }}
+        {{ errorFor('fullName') ?? 'Required — everything else is optional.' }}
       </p>
     </div>
 
@@ -248,7 +248,7 @@ async function onSubmit(): Promise<void> {
       >
         {{
           errorFor('dates') ??
-            'YYYY-MM-DD. A death date before the birth date is refused (FR-4.2).'
+            'YYYY-MM-DD. A death date before the birth date is refused.'
         }}
       </p>
     </div>
@@ -274,7 +274,7 @@ async function onSubmit(): Promise<void> {
       />
       <p class="pform__hint">
         Optional — a name, a birth date and a photograph or a biography make a
-        complete profile (FR-4.3).
+        complete profile.
       </p>
     </div>
 
@@ -304,7 +304,7 @@ async function onSubmit(): Promise<void> {
       >
         {{
           photoError() ??
-            `${photoName === '' ? 'Optional' : photoName} — ${ALLOWED_IMAGE_LABELS}, up to ${MAX_IMAGE_MB} MB (FR-6.2).`
+            `${photoName === '' ? 'Optional' : photoName} — ${ALLOWED_IMAGE_LABELS}, up to ${MAX_IMAGE_MB} MB.`
         }}
       </p>
       <button

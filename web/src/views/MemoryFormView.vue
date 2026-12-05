@@ -302,7 +302,7 @@ const acceptedSummary = computed(() => [
           />
           <span>
             Only me
-            <small>Nobody else sees it — not even the owner (FR-6.6).</small>
+            <small>Nobody else sees it — not even the owner.</small>
           </span>
         </label>
       </fieldset>

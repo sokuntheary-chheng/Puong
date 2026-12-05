@@ -108,9 +108,9 @@ async function onSubmit(): Promise<void> {
     </div>
 
     <p class="invite__hint">
-      They must already have an account (FR-3.1). The invitation expires
-      seven days after it is sent (FR-3.4), and the tree joins their list
-      only when they accept (FR-3.5).
+      They must already have an account. The invitation expires
+      seven days after it is sent, and the tree joins their list
+      only when they accept.
     </p>
 
     <p

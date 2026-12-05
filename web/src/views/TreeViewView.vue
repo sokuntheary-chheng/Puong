@@ -679,8 +679,7 @@ const relationPersonId = computed(
               }},
               {{ descendantIds.length }} descendant{{
                 descendantIds.length === 1 ? '' : 's'
-              }}
-              (FR-8.3).
+              }}.
             </p>
 
             <RouterLink
@@ -781,7 +780,7 @@ const relationPersonId = computed(
         <span class="promo__text">
           <span class="promo__title">Life events</span>
           <span class="promo__note">Birthdays, milestones, anniversaries</span>
-          <span class="promo__pending">Not in M1 yet</span>
+          <span class="promo__pending">Coming soon</span>
         </span>
       </div>
     </div>

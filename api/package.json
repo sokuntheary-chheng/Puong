@@ -85,8 +85,21 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!**/*.spec.ts",
+      "!testing/**",
+      "!main.ts",
+      "!prisma/prisma.service.ts",
+      "!**/*.module.ts",
+      "!**/dto/**"
     ],
+    "coverageThreshold": {
+      "./**/*.service.ts": {
+        "lines": 80,
+        "statements": 80,
+        "functions": 80
+      }
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   },

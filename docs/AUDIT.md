@@ -1,0 +1,31 @@
+# Security audit — the ten checks of the week 9 lab, run on Puong
+
+Format asked for by the course: *problem, where, attack, fix, test.* The narrative
+version, with the evidence and the items knowingly left open, is
+[`security.md`](security.md); this page is the table a reviewer can scan.
+
+Result: **all ten checks pass.** The ones marked *held from the start* are not
+fixes — they are places where the design never allowed the mistake, and the test
+column is what keeps it that way.
+
+| # | Check (OWASP) | Where | Attack tried | Fix / why it holds | Test |
+|---|---|---|---|---|---|
+| 1 | Raw SQL with user input (A03) | `api/src` — grep for `$queryRaw`, `$executeRaw`, `…Unsafe` | `?q=' OR '1'='1`, `x'); DROP TABLE "Person"; --` | *Held from the start.* Every query is Prisma's builder, and the search text never reaches SQL at all: rows are fetched by tree and matched in JavaScript after accent-folding (`search.service.ts`), so there is no query string to inject into. | `search.service.spec.ts`; `check-api.cjs` |
+| 2 | A client choosing a field it must not set (A01) | every DTO; global `ValidationPipe` in `main.ts` | `POST /trees {"name":"x","ownerId":"u2"}`, same for `authorId`, `createdById`, `role` | `whitelist` + `forbidNonWhitelisted` + `forbidUnknownValues` → **400 "property ownerId should not exist"**. Identity comes from the session, never the body. | e2e *Error contract*; `check-api.cjs` (3 assertions) |
+| 3 | User A reading or changing user B's data by changing an id (A01) | `AuthGuard` (global), `TreeRoleGuard`, ownership checks in services | `GET /trees/<someone else's>`; `PATCH /users/<other id>`; `DELETE` another author's memory | Tree reads are 404 for non-members (an id is not confirmed to exist); `PATCH /users/:id` is yourself only; a person/memory is editable by its author (owner may curate people, nobody may edit another's memory). | `people.service.spec.ts`, `memories.service.spec.ts`, `users.service.spec.ts`; `check-api.cjs` (192 role × endpoint assertions) |
+| 4 | A response containing a password hash or private field (A02) | `users.service.ts` (`safeUser`), `UserDto` | `GET /auth/me`, `GET /users`, register response | The hash is *never selected*, rather than deleted afterwards, and the read DTO has no such field. | `users.service.spec.ts` ("never selects the password hash"); `check-api.cjs` |
+| 5 | `v-html` / `innerHTML` with text users wrote (A03) | `web/src` | A memory body of `<img src=x onerror=alert(document.cookie)>` | *Held from the start.* No `v-html` anywhere; every user string goes through `{{ }}`. The session cookie is `httpOnly`, so even a successful XSS would have no token to read. | grep in CI-able form: `grep -rn "v-html" web/src` → no matches |
+| 6 | A secret in the code or in Git history (A02) | `git log -p`, `docker-compose.yml`, `.env*` | `git log -p \| grep -i secret` | `.env` is gitignored; only `.env.example` with placeholders is tracked; the API **refuses to boot** without `JWT_SECRET`. The compose default is a labelled placeholder — listed as finding 2 in `security.md`. | CI `api` job sets its own throw-away secret; no real value exists to leak |
+| 7a | Security headers (A05) | `api/src/main.ts` (helmet), `web/nginx.conf` | Read the headers of `GET /api/trees` and of `/` | helmet CSP / `nosniff` / frame and referrer policies on the API; a stricter CSP (`script-src 'self'`, `frame-ancestors 'none'`) on the document. `X-Powered-By` is removed by helmet. | `check-api.cjs` asserts them **on a 401** |
+| 7b | Rate limit on login and register (A07) | `login-throttle.service.ts`, `@Throttle` on register | 11 wrong sign-ins in a minute | Failures only are counted per address → **429 + `Retry-After: 60`** on the 11th; a success never spends the budget. `TRUST_PROXY=true` behind nginx so the key is the client, not the proxy. | `auth.service.spec.ts` (*LoginThrottle*); e2e *Rate limiting* |
+| 7c | CORS for the front end only (A05) | `main.ts` (`CORS_ORIGIN`) | `Origin: https://evil.example` | One configured origin, `credentials: true`, never `origin: true`. In production the SPA and API share an origin behind nginx, so cross-origin calls are not needed at all. CORS is a *browser* rule: it stops a page from reading a response, not `curl` from sending a request — which is why CSRF has its own layers below. | e2e *Session* (cross-site write → 403) |
+| 7d | No stack traces in responses (A05) | `common/api-exception.filter.ts` | Cause an unexpected error | One filter shapes every error as `{statusCode, message[], error}`; the 500 body is a fixed string and the detail is logged server-side; Prisma's `P2002`/`P2025` are mapped to 409/404 with a sentence, not the column name. | e2e *Error contract* (shape of 400/404); the 500 body is a fixed string in the filter — no dedicated test yet |
+| 8 | Dependency advisories | `api/`, `web/` | `npm audit` | `overrides` pin the three vulnerable transitive chains without changing a major. | CI installs with `npm ci`; run `npm audit` in both folders (0 reported at the time of the audit) |
+| 9 | CSRF, because the token is in a cookie (A01) | `AuthGuard`, cookie options in `auth.service.ts` | A form on another site posting to `/api/trees` | `SameSite=Strict` **and** an `Origin`-vs-`Host` check on every unsafe method **and** no state-changing `GET`. | e2e *Session*; `auth.service.spec.ts` (cookie attributes) |
+| 10 | Session outliving a logout (A07) | `revokeSession`, `AuthGuard` | Replay a captured cookie after logout | `User.sessionRevokedAt` is stamped on logout; any token issued at or before it (compared in milliseconds via `iatMs`) is 401. | e2e *Session* (revoked cookie → 401, fresh login → 200); `auth.service.spec.ts` |
+| 11 | Hostile file upload (A04/A05) | `uploads.service.ts` | `../../etc/passwd`, a 6 MB file, an `.svg` | Generated names, type allow-list, 5 MB limit that deletes the rejected file, path containment. | `uploads.service.spec.ts` |
+
+Not fixable by this audit and written down instead: no account lockout or password
+breach-check, counters held in process memory, Swagger on in every environment, the
+placeholder `JWT_SECRET` default in `docker-compose.yml` — `security.md` →
+*Listed — known, accepted*, each with what would close it.

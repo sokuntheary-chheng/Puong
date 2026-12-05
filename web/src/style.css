@@ -182,11 +182,24 @@ textarea {
   background: var(--surface);
 }
 
+/* A border-colour change alone is too faint to be the only focus cue (WCAG
+   2.4.7), so the field also gets a soft ring in the primary. */
 input:not([type='radio']):not([type='checkbox']):not([type='file']):focus,
 select:focus,
 textarea:focus {
   border-color: var(--primary);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* A field the server or the form has refused: the border says so even
+   before the message is read. */
+[aria-invalid='true'] {
+  border-color: var(--danger) !important;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* Binary controls take the primary as their fill. */
@@ -212,4 +225,43 @@ fieldset {
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* ---- keyboard users and people who ask for less motion -------------- */
+
+/* The first tab stop on every page: jumps past the header to the content.
+   Off-screen until focused, then drawn as a button over the header. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  z-index: 100;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: var(--surface);
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+  text-decoration: none;
+}
+
+/* `<main tabindex="-1">` receives focus from the skip link; it is a landing
+   spot, not a control, so it does not need a ring. */
+main:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

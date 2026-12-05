@@ -393,7 +393,7 @@ async function onDelete(): Promise<void> {
           class="card__note"
         >
           No nomination. Whoever takes this over should already be a member,
-          so the transfer is a decision rather than an accident (FR-9.1).
+          so the transfer is a decision rather than an accident.
         </p>
 
         <!-- FR-9.3 — the transfer that already happened is a fact about this
@@ -407,7 +407,7 @@ async function onDelete(): Promise<void> {
           Ownership moved from {{ nameOf(successor.previousOwnerId ?? '') }}
           to {{ successor.ownerName }} on
           {{ successor.ownershipTransferredAt.slice(0, 10) }} — recorded with
-          its date (FR-9.3).
+          its date.
         </p>
 
         <p
@@ -483,7 +483,7 @@ async function onDelete(): Promise<void> {
         </h2>
         <p class="card__note">
           Removes the tree, its people, their links, every memory and every
-          membership with it. There is no undo (FR-2.4).
+          membership with it. There is no undo.
         </p>
 
         <p

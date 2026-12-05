@@ -233,7 +233,7 @@ function onRetry(): void {
 
     <div class="filters">
       <p class="filters__title">
-        Narrow it down <span class="filters__note">FR-7.2</span>
+        Narrow it down
       </p>
 
       <div class="filters__row">
@@ -344,7 +344,7 @@ function onRetry(): void {
     >
       Type a name, a nickname, or a word from a memory — or pick a filter to
       browse. Accent-insensitive: “hoi an” finds “Hội An”. Ten results a
-      page (FR-7.3).
+      page.
     </p>
 
     <AsyncState

@@ -242,6 +242,25 @@ installed — the overrides were verified, not just written down.
 
 ---
 
+### File uploads
+
+Photographs (FR-6.2, FR-6.3) are the one place a client sends bytes, so the
+rules are refusals rather than clean-ups (`api/src/uploads/uploads.service.ts`,
+unit-tested in `uploads.service.spec.ts`):
+
+- **JPEG, PNG and WebP only**, decided from the MIME type the request carries
+  and mapped to an extension *the server* chooses — nothing the client typed
+  becomes part of a path.
+- **The stored name is 16 random bytes in hex.** A request for any other shape
+  (`../../etc/passwd`, `photo.png`, `x.svg`, an absolute path) is a 404 before
+  the filesystem is touched, and a second containment check keeps the resolved
+  path inside the upload directory even if the pattern were ever loosened.
+- **5 MB, with a message that states the limit and the file's size** — and the
+  oversized file is deleted from disk first, so a rejected upload cannot fill
+  the volume.
+- **Served with a content type derived from the extension**, never from a
+  header the client sent.
+
 ## Listed — known, accepted for this milestone
 
 These are recorded rather than fixed, with the reason each one is defensible
@@ -262,9 +281,8 @@ fixed above — the rows below are what actually remains.
 
 ## Not applicable
 
-- **File upload limits** — there is no upload. `photoUrl` is a validated URL
-  string, so the multer advisory had no route to fire on even before the
-  `overrides` entry pinned it away.
+- **File upload limits** — see *File uploads* below: they exist now, and they
+  are covered rather than waived.
 - **Session fixation** — the session value is issued by the server on login
   and is not derived from anything the client sends.
 - **CORS misconfiguration** — one origin from the environment,

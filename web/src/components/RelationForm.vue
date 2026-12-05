@@ -189,7 +189,7 @@ async function onUnlink(relationId: string): Promise<void> {
       <p class="rform__hint">
         {{ WORDING[type].from }} → {{ WORDING[type].to }}. Two people of this
         tree, never the same person twice — and a parent link may not close
-        the family into a loop (FR-5.4).
+        the family into a loop.
       </p>
 
       <p

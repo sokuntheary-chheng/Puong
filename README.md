@@ -138,9 +138,11 @@ Errors are always `{ "statusCode": 400, "message": ["…"], "error": "Bad Reques
 | What | Command | Needs |
 |---|---|---|
 | API lint, typecheck, build | `npm run lint --prefix api`, `npm run typecheck --prefix api`, `npm run build --prefix api` | — |
-| API unit tests (Jest) | `npm test --prefix api` | — |
+| API unit tests (Jest, fake Prisma) | `npm test --prefix api` | — |
+| API unit tests with the coverage gate (services ≥ 80 %) | `npm run test:cov --prefix api` | — |
 | API e2e tests (Jest + a real database) | `npm run test:e2e --prefix api` | PostgreSQL, `DATABASE_URL` set |
 | API contract check | `npm run check --prefix api` | the API running on `:3000`, seeded |
+| Web unit and component tests (Vitest + Vue Test Utils) | `npm test --prefix web` | — |
 | Web lint, typecheck, checks, build | `npm run lint --prefix web`, `npm run typecheck --prefix web`, `npm run check --prefix web`, `npm run build --prefix web` | — |
 | Browser stories (Playwright) | `npm test` **in `e2e/`** | the stack up; `E2E_BASE_URL` to aim it elsewhere |
 
@@ -157,7 +159,9 @@ E2E_BASE_URL=http://localhost:8080 E2E_API_URL=http://localhost:3000 npm test --
 ```
 
 Result at the `m5` tag: **10 stories passed, 1 skipped** (story 8, cut from the MVP —
-see `PROPOSAL.md` "MVP scope"), 54 API unit tests, 61 API e2e tests, 28 screenshots.
+see `PROPOSAL.md` "MVP scope"), 28 screenshots. Since then: 122 API unit tests (every
+service covered, the shared fake database is `api/src/testing/prisma-mock.ts`) and 38 web
+unit/component tests.
 
 ### Continuous integration
 

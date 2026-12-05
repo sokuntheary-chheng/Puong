@@ -94,6 +94,10 @@ function armFailure(): void {
 
 <template>
   <div class="shell">
+    <a
+      class="skip-link"
+      href="#main"
+    >Skip to content</a>
     <header class="shell__bar">
       <RouterLink
         to="/"
@@ -205,7 +209,11 @@ function armFailure(): void {
       </nav>
     </header>
 
-    <main class="shell__main">
+    <main
+      id="main"
+      class="shell__main"
+      tabindex="-1"
+    >
       <RouterView />
     </main>
 
