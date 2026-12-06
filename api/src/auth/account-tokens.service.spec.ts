@@ -1,6 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
 import { AccountTokensService } from './account-tokens.service';
+
+const SECRET = 'a-signing-secret';
 
 const anyDate = expect.any(Date) as Date;
 
@@ -10,7 +13,9 @@ describe('AccountTokensService', () => {
 
   beforeEach(() => {
     prisma = createPrismaMock();
-    service = new AccountTokensService(asPrisma(prisma));
+    service = new AccountTokensService(asPrisma(prisma), {
+      get: (name: string) => (name === 'JWT_SECRET' ? SECRET : undefined),
+    } as unknown as ConfigService);
   });
 
   describe('issue', () => {
@@ -137,6 +142,53 @@ describe('AccountTokensService', () => {
 
     expect(prisma.authToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: 'u1', type: 'RESET_PASSWORD', usedAt: null },
+    });
+  });
+
+  describe('the stored digest is keyed', () => {
+    const withSecret = (secret: string, db = createPrismaMock()) => ({
+      db,
+      service: new AccountTokensService(asPrisma(db), {
+        get: () => secret,
+      } as unknown as ConfigService),
+    });
+
+    it('under the same secret a token finds its own stored digest', async () => {
+      const issuer = withSecret('secret-one');
+      const token = await issuer.service.issue('u1', 'RESET_PASSWORD');
+      const stored = (
+        issuer.db.authToken.create.mock.calls as unknown[][]
+      )[0]?.[0] as { data: { tokenHash: string } };
+
+      const reader = withSecret('secret-one');
+      await reader.service
+        .consume(token, 'RESET_PASSWORD')
+        .catch(() => undefined);
+
+      expect(reader.db.authToken.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { tokenHash: stored.data.tokenHash },
+        }),
+      );
+    });
+
+    it('under another secret the same token looks for a different digest, so a copied table proves nothing', async () => {
+      const issuer = withSecret('secret-one');
+      const token = await issuer.service.issue('u1', 'RESET_PASSWORD');
+      const stored = (
+        issuer.db.authToken.create.mock.calls as unknown[][]
+      )[0]?.[0] as { data: { tokenHash: string } };
+
+      const other = withSecret('secret-two');
+      await other.service
+        .consume(token, 'RESET_PASSWORD')
+        .catch(() => undefined);
+
+      const asked = (
+        other.db.authToken.findUnique.mock.calls as unknown[][]
+      )[0]?.[0] as { where: { tokenHash: string } };
+      expect(asked.where.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(asked.where.tokenHash).not.toBe(stored.data.tokenHash);
     });
   });
 });

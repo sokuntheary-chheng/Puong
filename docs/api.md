@@ -188,7 +188,7 @@ answer). It is sent after the row exists and can never fail the invitation.
 #### Email verification and password reset
 
 Both are **single-use links** sent by email (`MailService`). The token is
-32 random bytes; the database keeps only its SHA-256 (`AuthToken.tokenHash`),
+32 random bytes; the database keeps only its keyed HMAC-SHA-256 (`AuthToken.tokenHash`, keyed from `JWT_SECRET`),
 so a copy of the table is not a set of working links. A user has at most one
 live link of each kind — asking again replaces the old one. A verification
 link lasts 24 hours, a reset link one hour. A link that is wrong, already used,

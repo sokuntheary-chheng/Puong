@@ -292,7 +292,7 @@ fixed above — the rows below are what actually remains.
 
 | Concern | What is done | Where |
 |---|---|---|
-| Emailed links (verify, reset) | 32 random bytes; only the SHA-256 is stored; single use (atomic conditional update); reset 1 h, verify 24 h; a new request replaces the old link; every failure is the same 400 | `account-tokens.service.ts` |
+| Emailed links (verify, reset) | 32 random bytes; only a keyed HMAC-SHA-256 of it is stored (so a copied table cannot be used to test guesses); single use (atomic conditional update); reset 1 h, verify 24 h; a new request replaces the old link; every failure is the same 400 | `account-tokens.service.ts` |
 | Finding out who has an account | `forgot-password` answers 202 for everyone and does its work un-awaited, so neither the body nor the timing differs | `auth.service.ts` |
 | A stolen session changing the password | the current password is required; a wrong one counts against the login rate limit; other sessions are revoked; an alert email goes to the address on file | `auth.service.ts` |
 | Wrong current password signing the page out | it is a 400, never a 401 (the browser app treats 401 as "session gone") | `auth.service.ts` |

@@ -149,7 +149,7 @@ enum AuthTokenType {
 
 /// A single-use link sent by email: confirm an address, or reset a password.
 ///
-/// Only the SHA-256 of the token is stored. The token itself exists in the
+/// Only a keyed HMAC-SHA-256 of the token is stored. The token itself exists in the
 /// email and nowhere else, so a copy of this table is not a set of working
 /// links — the same reason passwords are hashed.
 model AuthToken {
