@@ -40,6 +40,13 @@ COPY api/prisma ./prisma
 # lockfile the image was built from stays the one that was tested.
 RUN npm ci --omit=dev && npm install --no-save prisma@6 tsx@4
 
+# The client the *build* stage generated lives in that stage's node_modules,
+# not in this one. Without this line the runtime's `@prisma/client` is the
+# ungenerated stub: types do not exist at runtime, so `MemoryVisibility`
+# (and every other enum the DTOs import) is `undefined` and the server dies
+# at boot with "Cannot read properties of undefined (reading 'TREE')".
+RUN npx prisma generate
+
 # Set *after* the install above: npm maps NODE_ENV=production to `omit=dev`,
 # which made `npm install --no-save tsx@4` skip tsx (it is a devDependency in
 # package.json) and broke `npx prisma db seed` with `spawn tsx ENOENT`.

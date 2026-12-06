@@ -138,9 +138,11 @@ Errors are always `{ "statusCode": 400, "message": ["…"], "error": "Bad Reques
 | What | Command | Needs |
 |---|---|---|
 | API lint, typecheck, build | `npm run lint --prefix api`, `npm run typecheck --prefix api`, `npm run build --prefix api` | — |
-| API unit tests (Jest) | `npm test --prefix api` | — |
+| API unit tests (Jest, fake Prisma) | `npm test --prefix api` | — |
+| API unit tests with the coverage gate (services ≥ 80 %) | `npm run test:cov --prefix api` | — |
 | API e2e tests (Jest + a real database) | `npm run test:e2e --prefix api` | PostgreSQL, `DATABASE_URL` set |
 | API contract check | `npm run check --prefix api` | the API running on `:3000`, seeded |
+| Web unit and component tests (Vitest + Vue Test Utils) | `npm test --prefix web` | — |
 | Web lint, typecheck, checks, build | `npm run lint --prefix web`, `npm run typecheck --prefix web`, `npm run check --prefix web`, `npm run build --prefix web` | — |
 | Browser stories (Playwright) | `npm test` **in `e2e/`** | the stack up; `E2E_BASE_URL` to aim it elsewhere |
 
@@ -157,7 +159,32 @@ E2E_BASE_URL=http://localhost:8080 E2E_API_URL=http://localhost:3000 npm test --
 ```
 
 Result at the `m5` tag: **10 stories passed, 1 skipped** (story 8, cut from the MVP —
-see `PROPOSAL.md` "MVP scope"), 54 API unit tests, 61 API e2e tests, 28 screenshots.
+see `PROPOSAL.md` "MVP scope"), 28 screenshots. Since then: 291 API unit tests (every
+service covered, the shared fake database is `api/src/testing/prisma-mock.ts`), 97 API end-to-end tests and 130 web unit/component tests.
+
+### Accounts, email, languages, backups
+
+- **Email.** Verification, password reset, an invitation notice, a password-changed alert and
+  a "new sign-in" alert, each in the member's language (English or Khmer). Set `SMTP_HOST` (see `api/.env.example`) to send real mail; with none, messages are
+  printed to the API log (`docker compose logs api`) so the links can be followed on a laptop —
+  the demo stack opts in with `MAIL_MODE=console`. A production deployment without SMTP sends
+  nothing and prints nothing. Rules and endpoints: `docs/api.md`.
+- **Account and security** (`/account`): change password, and optional **two-step login**
+  (authenticator-app codes + one-time recovery codes that can be regenerated; seeds stored
+  encrypted), and **deleting the account** (refused while you own a tree).
+- **Privacy policy and terms** at `/privacy` and `/terms`; set `VITE_CONTACT_EMAIL` in the root
+  `.env` so they name a person to write to. They are written from what the app does — review
+  them (ideally with someone qualified) before a public launch.
+- **Languages:** English and Khmer (header button), on every screen and in the emails; only the
+  server's own error messages and the legal pages stay English. The Khmer text was written by an
+  AI and **needs review by a native speaker** — see `docs/khmer.md`.
+- **Going live:** real SMTP, off-site backups, secrets, TLS and the legal-review checklist are in
+  `docs/deploy.md`.
+- **Backups:** a `backup` service dumps the database and the photographs into `./backups/`
+  daily and keeps 14 days; `OFFSITE_COMMAND` copies each one elsewhere. Restoring and the caveats
+  are in `docs/backup.md`.
+- **Dark mode** follows the system until the header button is used. **Deleting** asks with a
+  real dialog (`web/src/composables/useConfirm.ts`), not the browser popup.
 
 ### Continuous integration
 

@@ -33,6 +33,10 @@ export const useSessionStore = defineStore('session', () => {
     () => currentUser.value?.displayName ?? 'Nobody signed in',
   );
   const isSignedIn = computed(() => currentUser.value !== null);
+  /** Shown, never enforced: an unconfirmed address blocks nothing. */
+  const emailVerified = computed(
+    () => currentUser.value === null || currentUser.value.emailVerifiedAt !== null,
+  );
 
   let restoreRequest: Promise<void> | null = null;
 
@@ -68,10 +72,35 @@ export const useSessionStore = defineStore('session', () => {
     return restoreRequest;
   }
 
-  /** Signs in and returns the account; the cookie is set by the response. */
-  async function login(credentials: api.Credentials): Promise<User> {
+  /** Re-reads the account — after following a verification link, say. */
+  async function refresh(): Promise<void> {
+    if (currentUser.value === null) return;
+    try {
+      currentUser.value = await api.me();
+    } catch {
+      /* A 401 has already cleared the user through the handler below. */
+    }
+  }
+
+  /**
+   * Signs in. Returns the account, or — when the account has two-step login
+   * on — the challenge to finish with `completeTwoFactor`; in that case
+   * nobody is signed in yet, and no cookie has been set.
+   */
+  async function login(
+    credentials: api.Credentials,
+  ): Promise<User | api.TwoFactorChallenge> {
     error.value = null;
-    const user = await api.login(credentials);
+    const result = await api.login(credentials);
+    if ('twoFactorRequired' in result) return result;
+    currentUser.value = result;
+    return result;
+  }
+
+  /** The second step of signing in. */
+  async function completeTwoFactor(challenge: string, code: string): Promise<User> {
+    error.value = null;
+    const user = await api.verifyTwoFactor(challenge, code);
     currentUser.value = user;
     return user;
   }
@@ -82,6 +111,11 @@ export const useSessionStore = defineStore('session', () => {
     const user = await api.register(account);
     currentUser.value = user;
     return user;
+  }
+
+  /** After deleting the account: the server has cleared the cookie; forget the user. */
+  function forget(): void {
+    currentUser.value = null;
   }
 
   /**
@@ -109,11 +143,15 @@ export const useSessionStore = defineStore('session', () => {
     currentUserId,
     currentDisplayName,
     isSignedIn,
+    emailVerified,
+    refresh,
+    completeTwoFactor,
     error,
     resolved,
     restore,
     login,
     register,
     logout,
+    forget,
   };
 });

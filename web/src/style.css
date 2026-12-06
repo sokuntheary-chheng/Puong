@@ -14,29 +14,29 @@
 
 :root {
   /* ---- the palette ------------------------------------------------ */
-  --canvas: #f7f1e8;
-  --surface: #fffdf9;
-  --primary: #b9634b;
-  --text: #46352f;
-  --border: #e6dcce;
-  --success: #64745a;
+  --canvas: #eef1e8;
+  --surface: #fdfdf9;
+  --primary: #a35f38;
+  --text: #3d372b;
+  --border: #dce3cf;
+  --success: #6b8a4e;
 
   /* The rest of the reference palette: named here so no component ever
      has to spell a hex value out. */
   /* Hover for anything filled with --primary. */
-  --primary-hover: #a4513b;
+  --primary-hover: #8a4e2c;
   /* Supporting text: dates, labels, subtitles — the reference's muted
      brown rather than a wash of the ink. */
-  --text-muted: #83746a;
+  --text-muted: #636a58;
   /* Avatar discs and secondary surfaces — the old border colour, kept for
      the jobs the new, cooler border is not meant for. */
-  --sand: #e6d6c4;
+  --sand: #dfe4bc;
   /* Relationship lines on the tree canvas. */
-  --connector: #d9c5b0;
+  --connector: #b5c48f;
 
   /* ---- derived from the above ------------------------------------- */
   /* The wash behind a selected card. */
-  --primary-soft: #f7e7de;
+  --primary-soft: #e8eed9;
   /* Errors sit between the primary and the ink — the palette has no red
      of its own, and a rust that dark reads as an error without shouting. */
   --danger: color-mix(in srgb, var(--primary) 62%, var(--text));
@@ -46,14 +46,76 @@
   --radius-control: 8px;
   --control-height: 40px;
   --hairline: 1px;
+  /* One soft lift for every card: sage-tinted, never grey. */
+  --shadow: 0 1px 2px rgb(61 74 40 / 6%), 0 10px 24px -14px rgb(61 74 40 / 28%);
+  --sage: #b8c98a;
+  /* The grassy hill along the foot of every page. */
+  --hill-a: #dfe4bc;
+  --hill-b: #cfdca6;
 
   /* ---- type ------------------------------------------------------- */
+  /* The Khmer faces come after the Latin ones: installed fonts only (no
+     download, nothing to leak a reader to). Windows ships Leelawadee UI and
+     Khmer UI; Android and Linux have Noto Sans Khmer. */
   --font:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Leelawadee UI', 'Khmer UI', 'Noto Sans Khmer', 'Khmer OS System',
     sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
 
   color-scheme: light;
+}
+
+/* ---- dark: the same tokens, night-time values ---------------------------
+   Two selectors carry the same block on purpose: one follows the system
+   until somebody chooses, the other is that choice. Nothing outside this
+   file names a colour, so nothing else has to know. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --canvas: #1a2017;
+    --surface: #232b1f;
+    --primary: #d9985f;
+    --text: #ece9dc;
+    --border: #38432f;
+    --success: #9bbf63;
+    --primary-hover: #e8ac76;
+    --text-muted: #a9b19b;
+    --sand: #34402c;
+    --connector: #566744;
+    --primary-soft: #2c3626;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 24px -14px rgb(0 0 0 / 60%);
+    --sage: #5b6e43;
+    --hill-a: #2c3626;
+    --hill-b: #35422d;
+    color-scheme: dark;
+  }
+
+  :root:not([data-theme='light']) body::before {
+    filter: invert(1) hue-rotate(180deg) brightness(1.7);
+  }
+}
+
+:root[data-theme='dark'] {
+  --canvas: #1a2017;
+  --surface: #232b1f;
+  --primary: #d9985f;
+  --text: #ece9dc;
+  --border: #38432f;
+  --success: #9bbf63;
+  --primary-hover: #e8ac76;
+  --text-muted: #a9b19b;
+  --sand: #34402c;
+  --connector: #566744;
+  --primary-soft: #2c3626;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 24px -14px rgb(0 0 0 / 60%);
+  --sage: #5b6e43;
+  --hill-a: #2c3626;
+  --hill-b: #35422d;
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'] body::before {
+  filter: invert(1) hue-rotate(180deg) brightness(1.7);
 }
 
 *,
@@ -73,6 +135,42 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* The sage blobs behind every page. A fixed layer instead of
+   `background-attachment: fixed`, which phones ignore; `cover` keeps the
+   corners' shapes in the corners at any window size. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--canvas) url('./assets/backdrop.png') center / cover no-repeat;
+  pointer-events: none;
+}
+
+/* Cards share one soft shadow so the page reads as layers on the sage
+   rather than outlines on a flat colour. */
+.async,
+.stat,
+.tree,
+.banner,
+.create,
+.auth-card {
+  box-shadow: var(--shadow);
+}
+
+.tree,
+.stat {
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.tree:hover {
+  transform: translateY(-2px);
 }
 
 #app {
@@ -182,11 +280,24 @@ textarea {
   background: var(--surface);
 }
 
+/* A border-colour change alone is too faint to be the only focus cue (WCAG
+   2.4.7), so the field also gets a soft ring in the primary. */
 input:not([type='radio']):not([type='checkbox']):not([type='file']):focus,
 select:focus,
 textarea:focus {
   border-color: var(--primary);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* A field the server or the form has refused: the border says so even
+   before the message is read. */
+[aria-invalid='true'] {
+  border-color: var(--danger) !important;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* Binary controls take the primary as their fill. */
@@ -212,4 +323,43 @@ fieldset {
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* ---- keyboard users and people who ask for less motion -------------- */
+
+/* The first tab stop on every page: jumps past the header to the content.
+   Off-screen until focused, then drawn as a button over the header. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  z-index: 100;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: var(--surface);
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+  text-decoration: none;
+}
+
+/* `<main tabindex="-1">` receives focus from the skip link; it is a landing
+   spot, not a control, so it does not need a ring. */
+main:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

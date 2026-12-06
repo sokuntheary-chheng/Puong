@@ -5,12 +5,20 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { MembershipStatus } from '@prisma/client';
 import { AccessService } from '../auth/access.service';
 import { assertSomeField } from '../common/assert-some-field';
 import { isMissingRecord } from '../common/is-missing-record';
+import { appUrl } from '../mail/app-url';
+import { MailService } from '../mail/mail.service';
+import { invitation, pickLocale } from '../mail/templates';
 import { PrismaService } from '../prisma/prisma.service';
-import { invitationExpiresAt, isInvitationExpired } from './invitation';
+import {
+  INVITATION_TTL_DAYS,
+  invitationExpiresAt,
+  isInvitationExpired,
+} from './invitation';
 import type {
   CreateMembershipDto,
   InvitationDto,
@@ -30,6 +38,8 @@ export class MembershipsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
+    private readonly mail: MailService,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -99,7 +109,7 @@ export class MembershipsService {
     const status = dto.status ?? MembershipStatus.INVITED;
     const now = new Date();
 
-    return this.prisma.membership.create({
+    const membership = await this.prisma.membership.create({
       data: {
         treeId,
         userId,
@@ -109,6 +119,48 @@ export class MembershipsService {
         acceptedAt: status === MembershipStatus.ACTIVE ? now : null,
       },
     });
+
+    /* Tell them — after the row exists, and never in a way that can fail the
+       invitation: the home-page banner is the real notice, this is the nudge. */
+    if (status === MembershipStatus.INVITED) {
+      void this.notifyInvitee(userId, treeId, dto.role);
+    }
+    return membership;
+  }
+
+  /** "X invited you to the Y family" — an email nudge. Never rejects. */
+  async notifyInvitee(
+    userId: string,
+    treeId: string,
+    role: string,
+  ): Promise<void> {
+    try {
+      const [user, tree] = await Promise.all([
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true, displayName: true, locale: true },
+        }),
+        this.prisma.tree.findUnique({
+          where: { id: treeId },
+          select: { name: true, owner: { select: { displayName: true } } },
+        }),
+      ]);
+      if (user === null || tree === null) return;
+
+      await this.mail.send({
+        to: user.email,
+        ...invitation(pickLocale(user.locale), {
+          name: user.displayName,
+          owner: tree.owner.displayName,
+          tree: tree.name,
+          role,
+          days: INVITATION_TTL_DAYS,
+          link: `${appUrl(this.config)}/`,
+        }),
+      });
+    } catch {
+      /* Delivery problems are the mail service's to log; the invitation stands. */
+    }
   }
 
   /**

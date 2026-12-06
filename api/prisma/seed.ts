@@ -157,6 +157,8 @@ async function main(): Promise<void> {
         // that no digest-shaped string in the database is a lie.
         passwordHash: hashes.get(user.id) as string,
         createdAt: new Date(user.createdAt),
+        // The demo family is confirmed from day one; new sign-ups are not.
+        emailVerifiedAt: new Date(user.createdAt),
       })),
     });
 

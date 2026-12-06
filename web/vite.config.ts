@@ -1,5 +1,5 @@
 import vue from '@vitejs/plugin-vue';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 /**
  * The one piece of development plumbing the M3 client needs: `/api` on the
@@ -25,6 +25,12 @@ import { defineConfig } from 'vite';
  */
 export default defineConfig({
   plugins: [vue()],
+  /* Component and unit tests (`npm test`). jsdom gives them a DOM; the files
+     live next to the code they cover, as `*.test.ts`. */
+  test: {
+    environment: 'jsdom',
+    include: ['src/**/*.test.ts'],
+  },
   server: {
     proxy: {
       '/api': {

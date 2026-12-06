@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import AsyncState from '../components/AsyncState.vue';
 import { useStringParam, useStringQuery } from '../composables/useRouteString';
@@ -27,6 +28,7 @@ import type { RelationType } from '../types';
 const store = useSearchStore();
 const tree = useTreeStore();
 const router = useRouter();
+const { t } = useI18n();
 
 const treeId = useStringParam('treeId');
 const query = useStringQuery('q');
@@ -59,7 +61,10 @@ if (tree.loadedTreeId !== treeId.value) void tree.open(treeId.value);
 const generationOptions = computed(() =>
   tree.generations.map((group) => ({
     value: String(group.generation),
-    label: `Generation ${group.generation} · ${group.people.length}`,
+    label: t('search.generationOption', {
+      n: group.generation,
+      count: group.people.length,
+    }),
   })),
 );
 
@@ -192,7 +197,7 @@ function detailOf(item: SearchResult): string {
     const parts = [item.person.nickname, item.person.birthDate?.slice(0, 4) ?? ''];
     return parts.filter(Boolean).join(' · ');
   }
-  return [item.memory.happenedAt ?? 'no date', item.memory.visibility].join(' · ');
+  return [item.memory.happenedAt ?? t('search.noDate'), item.memory.visibility].join(' · ');
 }
 
 /** A memory has no page of its own yet, so its hit opens its person. */
@@ -210,48 +215,48 @@ function onRetry(): void {
   <section>
     <p class="crumb">
       <RouterLink to="/">
-        My trees
+        {{ t('search.crumbTrees') }}
       </RouterLink>
       /
       <RouterLink :to="{ name: 'tree', params: { treeId } }">
-        tree {{ treeId }}
+        {{ t('search.crumbTree', { id: treeId }) }}
       </RouterLink>
-      / search
+      / {{ t('search.crumbSearch') }}
     </p>
 
-    <h1>Search</h1>
+    <h1>{{ t('search.heading') }}</h1>
 
-    <label for="search-q">Name, nickname or memory text</label>
+    <label for="search-q">{{ t('search.label') }}</label>
     <input
       id="search-q"
       v-model="draft"
       type="search"
       name="q"
-      placeholder="e.g. hoi an"
+      :placeholder="t('search.placeholder')"
       @input="onInput"
     />
 
     <div class="filters">
       <p class="filters__title">
-        Narrow it down <span class="filters__note">FR-7.2</span>
+        {{ t('search.narrow') }}
       </p>
 
       <div class="filters__row">
         <span class="field">
-          <label for="search-kind">Show</label>
+          <label for="search-kind">{{ t('search.show') }}</label>
           <select
             id="search-kind"
             :value="kind"
             @change="onKindChange"
           >
             <option value="">
-              Everything
+              {{ t('search.everything') }}
             </option>
             <option value="people">
-              People only
+              {{ t('search.peopleOnly') }}
             </option>
             <option value="memories">
-              Memories only
+              {{ t('search.memoriesOnly') }}
             </option>
           </select>
         </span>
@@ -260,20 +265,20 @@ function onRetry(): void {
           v-if="peopleKind"
           class="field"
         >
-          <label for="search-living">Living</label>
+          <label for="search-living">{{ t('search.living') }}</label>
           <select
             id="search-living"
             :value="living"
             @change="onLivingChange"
           >
             <option value="">
-              Any
+              {{ t('search.any') }}
             </option>
             <option value="true">
-              Living
+              {{ t('search.livingYes') }}
             </option>
             <option value="false">
-              Deceased
+              {{ t('search.livingNo') }}
             </option>
           </select>
         </span>
@@ -282,14 +287,14 @@ function onRetry(): void {
           v-if="peopleKind"
           class="field"
         >
-          <label for="search-generation">Generation</label>
+          <label for="search-generation">{{ t('search.generation') }}</label>
           <select
             id="search-generation"
             :value="generation"
             @change="onGenerationChange"
           >
             <option value="">
-              Any
+              {{ t('search.any') }}
             </option>
             <option
               v-for="option in generationOptions"
@@ -305,21 +310,21 @@ function onRetry(): void {
           v-if="peopleKind"
           class="field"
         >
-          <label for="search-relation">Relation</label>
+          <label for="search-relation">{{ t('search.relation') }}</label>
           <select
             id="search-relation"
             :value="relation"
             @change="onRelationChange"
           >
             <option value="">
-              Any
+              {{ t('search.any') }}
             </option>
             <option
               v-for="type in RELATION_TYPES"
               :key="type"
               :value="type"
             >
-              {{ type.toLowerCase() }}
+              {{ t(`relation.type.${type}`) }}
             </option>
           </select>
         </span>
@@ -329,9 +334,7 @@ function onRetry(): void {
         v-if="!peopleKind"
         class="filters__note"
       >
-        People filters are hidden for memories: a memory has no generation and
-        no living status, so the API refuses the combination instead of
-        pretending to apply it.
+        {{ t('search.note') }}
       </p>
     </div>
 
@@ -342,26 +345,33 @@ function onRetry(): void {
       v-if="!hasCriteria"
       class="hint"
     >
-      Type a name, a nickname, or a word from a memory — or pick a filter to
-      browse. Accent-insensitive: “hoi an” finds “Hội An”. Ten results a
-      page (FR-7.3).
+      {{ t('search.hint') }}
     </p>
 
     <AsyncState
       v-else
       :state="store.result"
       :empty="isEmpty"
+      art="search"
       @retry="onRetry"
     >
       <template #empty>
-        <p>Nothing matches “{{ query }}”.</p>
+        <p>{{ t('search.nothing', { q: query }) }}</p>
       </template>
 
       <p class="count">
-        {{ store.result.data.total }}
-        result{{ store.result.data.total === 1 ? '' : 's' }},
-        page {{ store.result.data.page }} of {{ store.result.data.totalPages }}
-        · {{ store.result.data.pageSize }} per page
+        {{
+          t(
+            'search.count',
+            {
+              total: store.result.data.total,
+              page: store.result.data.page,
+              pages: store.result.data.totalPages,
+              size: store.result.data.pageSize,
+            },
+            store.result.data.total,
+          )
+        }}
       </p>
 
       <ul class="results">
@@ -374,7 +384,7 @@ function onRetry(): void {
             :to="routeFor(item)"
           >
             <span class="result__kind">
-              {{ item.kind === 'person' ? 'person' : 'memory' }}
+              {{ item.kind === 'person' ? t('search.person') : t('search.memory') }}
             </span>
             <span class="result__title">{{ titleOf(item) }}</span>
             <span class="result__detail">{{ detailOf(item) }}</span>
@@ -385,24 +395,24 @@ function onRetry(): void {
       <nav
         v-if="store.result.data.totalPages > 1"
         class="pager"
-        aria-label="Search pages"
+        :aria-label="t('search.pages')"
       >
         <button
           type="button"
           :disabled="store.result.data.page <= 1"
           @click="goToPage(store.result.data.page - 1)"
         >
-          Previous
+          {{ t('search.previous') }}
         </button>
         <span class="pager__where">
-          page {{ store.result.data.page }} of {{ store.result.data.totalPages }}
+          {{ t('search.pageOf', { page: store.result.data.page, pages: store.result.data.totalPages }) }}
         </span>
         <button
           type="button"
           :disabled="store.result.data.page >= store.result.data.totalPages"
           @click="goToPage(store.result.data.page + 1)"
         >
-          Next
+          {{ t('search.next') }}
         </button>
       </nav>
     </AsyncState>

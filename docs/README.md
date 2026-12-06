@@ -12,6 +12,12 @@ Supporting documents for the Puong project.
 | `api.md` | The API contract: one row per endpoint — who may call it, the body, the success, the possible errors — plus the session, the 401/403/404 rules and the error format (M2, rewritten at M3, extended at M4 with succession, uploads and the filters). |
 | `erd.md` | The ERD, generated from `api/prisma/schema.prisma` by `erd/build.mjs`. |
 | `security.md` | The week 9 security checklist run on this application: what was fixed, what is listed as a known gap, and what does not apply (M3). |
+| `AUDIT.md` | The week 9 audit as the course asks for it — one table row per check: problem, where, attack, fix, test. `security.md` is the narrative behind it. |
+| `ANSWERS.md` | The weeks 6–10 "Explain it" questions, answered in terms of this project's own code. |
+| [COMPLIANCE.md](COMPLIANCE.md) | Every requirement in the course guideline and the week 6–10 handouts, mapped to the code, test or document that meets it, plus the week 15 checklist. |
+| [deploy.md](deploy.md) | What to do before putting Puong on a real server: mail, backups off the machine, secrets, TLS, and what a legal review has to cover. |
+| [khmer.md](khmer.md) | The Khmer translation: what is covered, what is not, and how a native speaker can review and correct it. |
+| [backup.md](backup.md) | How the database and photographs are backed up, restored, and what that does not cover. |
 | `m1-explain.md` | The graded M1 answer: what state lives in the Pinia store and what stays inside a component, and why. |
 | `stories-m4.md` | The M4 evidence: one row per MVP story — the commit that carries it, the test that exercises it, the screenshots it produced (M4). |
 | `demo-m4.md` | The 10-minute demo script: nine steps, each naming the feature it shows (M4). |

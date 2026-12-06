@@ -129,8 +129,13 @@ test('story 1 — create a family tree, find it in the list, delete it (FR-2.1�
   await page.getByRole('link', { name: /M4 Demo Family/ }).click();
   const deleteButton = page.getByRole('button', { name: 'Delete tree', exact: true });
   await expect(deleteButton).toBeVisible();
-  page.once('dialog', (dialog) => void dialog.accept());
   await deleteButton.click();
+  /* The question is a real dialog now (not the browser's popup): read it,
+     then answer it with the button that names what is being deleted. */
+  const question = page.getByRole('dialog');
+  await expect(question).toContainText('cannot be undone');
+  await shot(page, 'story-01-delete-dialog');
+  await question.getByRole('button', { name: 'Delete tree' }).click();
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('link', { name: /M4 Demo Family/ })).toHaveCount(0);
@@ -314,6 +319,12 @@ test('story 6 — a memory with a photograph, and a private one kept private (FR
   await shot(page, 'story-06-memory-saved');
 
   await page.getByRole('link', { name: "Back to this person's page" }).click();
+  /* Wait for the navigation before reading the address: the link is a
+     client-side route change, so `page.url()` straight after the click can
+     still be the form's own URL — which once made the viewer's visit below
+     go to `…/memories/new/memories/new`, a nonsense address the old
+     catch-all happened to redirect and the 404 page now (rightly) shows. */
+  await expect(page).toHaveURL(/\/trees\/[^/]+\/people\/[^/]+$/);
   const personPath = new URL(page.url()).pathname;
   await expect(page.getByRole('heading', { name: 'The first mango harvest' })).toBeVisible();
   await expect(page.locator('.memory__photo')).toBeVisible();
@@ -374,8 +385,8 @@ test('story 7 — edit and delete only your own contributions (FR-4.4, FR-4.6, F
   /* And their own: deletable, with a confirmation that names the cost. */
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: EDITED_PERSON })).toBeVisible();
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.locator('.writes__btn--danger').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete person' }).click();
 
   await expect(page).toHaveURL(/\/trees\/t1$/);
   await expect(page.locator('.card', { hasText: EDITED_PERSON })).toHaveCount(0);

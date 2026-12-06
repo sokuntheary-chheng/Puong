@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { missingRecordError } from '../testing/prisma-mock';
 import type { PrismaService } from '../prisma/prisma.service';
 import { TreesService } from './trees.service';
 
@@ -31,8 +32,12 @@ function callArgs<T>(mock: { mock: { calls: unknown[][] } }, n = 0): T {
  */
 function makePrisma() {
   const tx = {
-    tree: { update: jest.fn().mockResolvedValue({ id: 't1', ownerId: 'u2' }) },
+    tree: {
+      update: jest.fn().mockResolvedValue({ id: 't1', ownerId: 'u2' }),
+      create: jest.fn().mockResolvedValue({ id: 't9' }),
+    },
     membership: {
+      create: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -275,6 +280,152 @@ describe('TreesService succession (FR-9)', () => {
 
     it('returns nothing rather than throwing when nobody is waiting', async () => {
       await expect(service.successorships('u2')).resolves.toEqual([]);
+    });
+  });
+
+  describe('reading, creating, renaming and deleting', () => {
+    it('list asks for the trees this account is an ACTIVE member of, oldest first', async () => {
+      await service.list('u1');
+
+      expect(prisma.tree.findMany).toHaveBeenCalledWith({
+        where: { memberships: { some: { userId: 'u1', status: 'ACTIVE' } } },
+        orderBy: { createdAt: 'asc' },
+      });
+    });
+
+    it('get returns the tree, and is 404 when there is none', async () => {
+      prisma.tree.findUnique.mockResolvedValueOnce({ id: 't1', name: 'Mango' });
+      await expect(service.get('t1')).resolves.toEqual({
+        id: 't1',
+        name: 'Mango',
+      });
+
+      prisma.tree.findUnique.mockResolvedValueOnce(null);
+      await expect(service.get('nope')).rejects.toThrow(NotFoundException);
+    });
+
+    it('create trims the name and makes the creator its ACTIVE owner in the same transaction', async () => {
+      await service.create(
+        { name: '  Mango family ', description: ' a tree ' },
+        'u1',
+      );
+
+      expect(prisma.tx.tree.create).toHaveBeenCalledWith({
+        data: {
+          name: 'Mango family',
+          description: 'a tree',
+          coverPhotoUrl: null,
+          ownerId: 'u1',
+        },
+      });
+      expect(prisma.tx.membership.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          treeId: 't9',
+          userId: 'u1',
+          role: 'OWNER',
+          status: 'ACTIVE',
+        }) as object,
+      });
+    });
+
+    it('update refuses a body with nothing in it', async () => {
+      await expect(service.update('t1', {})).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.tree.update).not.toHaveBeenCalled();
+    });
+
+    it('update trims a new name, and a cleared description arrives as null without a crash', async () => {
+      await service.update('t1', {
+        name: '  Renamed ',
+        description: null as unknown as string,
+      });
+
+      expect(prisma.tree.update).toHaveBeenCalledWith({
+        where: { id: 't1' },
+        data: expect.objectContaining({
+          name: 'Renamed',
+          description: null,
+        }) as object,
+      });
+    });
+
+    it('update → 404 when the tree is deleted between the check and the write', async () => {
+      prisma.tree.update.mockRejectedValue(missingRecordError());
+
+      await expect(service.update('t1', { name: 'Renamed' })).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('update lets any other database error through unchanged', async () => {
+      const outage = new Error('connection lost');
+      prisma.tree.update.mockRejectedValue(outage);
+
+      await expect(service.update('t1', { name: 'Renamed' })).rejects.toBe(
+        outage,
+      );
+    });
+
+    it('remove deletes the tree, 404s on a missing one and lets other errors through', async () => {
+      await service.remove('t1');
+      expect(prisma.tree.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
+
+      prisma.tree.delete.mockRejectedValueOnce(missingRecordError());
+      await expect(service.remove('t1')).rejects.toThrow(NotFoundException);
+
+      const outage = new Error('connection lost');
+      prisma.tree.delete.mockRejectedValueOnce(outage);
+      await expect(service.remove('t1')).rejects.toBe(outage);
+    });
+  });
+
+  describe('who owns this tree, and who is next (FR-9.1)', () => {
+    const row = (over: Record<string, unknown> = {}) => ({
+      id: 't1',
+      ownerId: 'u1',
+      successorId: 'u2',
+      successorNominatedAt: new Date('2026-02-02'),
+      ownershipTransferredAt: null,
+      previousOwnerId: null,
+      owner: { displayName: 'Dara' },
+      successor: { displayName: 'Sokha' },
+      ...over,
+    });
+
+    it('names the owner and the nominee, with the date', async () => {
+      prisma.tree.findUnique.mockResolvedValue(row());
+
+      await expect(service.successorOf('t1')).resolves.toEqual({
+        treeId: 't1',
+        successorId: 'u2',
+        successorName: 'Sokha',
+        nominatedAt: new Date('2026-02-02'),
+        ownerId: 'u1',
+        ownerName: 'Dara',
+        ownershipTransferredAt: null,
+        previousOwnerId: null,
+      });
+    });
+
+    it('with nobody nominated, the nominee fields are null rather than missing', async () => {
+      prisma.tree.findUnique.mockResolvedValue(
+        row({ successorId: null, successor: null, successorNominatedAt: null }),
+      );
+
+      const info = await service.successorOf('t1');
+
+      expect(info.successorId).toBeNull();
+      expect(info.successorName).toBeNull();
+      expect(info.nominatedAt).toBeNull();
+    });
+
+    it('→ 404 for a tree that does not exist', async () => {
+      prisma.tree.findUnique.mockResolvedValue(null);
+
+      await expect(service.successorOf('nope')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

@@ -2,11 +2,15 @@ import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
+import { AccountService } from './account.service';
+import { AccountTokensService } from './account-tokens.service';
+import { DevicesService } from './devices.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import { AccessService } from './access.service';
 import { LoginThrottle } from './login-throttle.service';
+import { TwoFactorService } from './two-factor.service';
 import { TreeRoleGuard } from './tree-role.guard';
 import { UsersModule } from '../users/users.module';
 
@@ -50,6 +54,10 @@ import { UsersModule } from '../users/users.module';
   controllers: [AuthController],
   providers: [
     AuthService,
+    AccountTokensService,
+    TwoFactorService,
+    AccountService,
+    DevicesService,
     AccessService,
     LoginThrottle,
     TreeRoleGuard,

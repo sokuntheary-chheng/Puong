@@ -82,6 +82,9 @@ function http(status, body) {
       if (body === undefined) throw new Error('no body on a 204');
       return body;
     },
+    /* The client reads the text first, so that a success with nothing to say
+       (a 204, or the 202 of forgot-password) is not mistaken for a failure. */
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
   };
 }
 

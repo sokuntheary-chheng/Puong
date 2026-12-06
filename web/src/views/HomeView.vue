@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import AsyncState from '../components/AsyncState.vue';
+import BearFace from '../components/BearFace.vue';
+import EmptyHero from '../components/EmptyHero.vue';
+import { useToast } from '../composables/useToast';
 import {
   acceptInvitation,
   acceptSuccessor,
@@ -42,6 +46,7 @@ import { useTreesStore } from '../stores/trees';
  * 0 that looks like an answer.
  */
 const store = useTreesStore();
+const { t } = useI18n();
 const router = useRouter();
 const session = useSessionStore();
 
@@ -57,6 +62,7 @@ const session = useSessionStore();
  * The templates below reach them as `inbox.invitations` / `inbox.nominations`.
  */
 const inbox = useInboxStore();
+const toast = useToast();
 
 /**
  * One busy flag for the four banner buttons.
@@ -113,6 +119,13 @@ async function answerInvitation(invitation: Invitation, accept: boolean): Promis
   try {
     if (accept) await acceptInvitation(invitation.membershipId);
     else await declineInvitation(invitation.membershipId);
+    if (accept) {
+      toast.show(
+        'celebrate',
+        t('toast.joined.title'),
+        t('toast.joined.text', { tree: invitation.treeName }),
+      );
+    }
 
     /* Accepting changes which trees are mine, so the list itself has to be
        re-read rather than having the new tree pushed into it by hand —
@@ -124,7 +137,7 @@ async function answerInvitation(invitation: Invitation, accept: boolean): Promis
   } catch (reason) {
     bannerError.value = messageOf(
       reason,
-      'That invitation could not be answered. Please try again.',
+      t('home.inviteFailed'),
     );
   } finally {
     acting.value = false;
@@ -149,7 +162,7 @@ async function answerNomination(nomination: Successorship, accept: boolean): Pro
   } catch (reason) {
     bannerError.value = messageOf(
       reason,
-      'That nomination could not be answered. Please try again.',
+      t('home.nominationFailed'),
     );
   } finally {
     acting.value = false;
@@ -192,8 +205,8 @@ function closeForm(): void {
  */
 function nameProblem(value: string): string | null {
   const length = value.trim().length;
-  if (length < 2) return 'A family name needs at least 2 characters.';
-  if (length > 120) return 'A family name may be at most 120 characters.';
+  if (length < 2) return t('home.nameShort');
+  if (length > 120) return t('home.nameLong');
   return null;
 }
 
@@ -215,6 +228,11 @@ async function onCreate(): Promise<void> {
       ...(description.value.trim() === '' ? {} : { description: description.value.trim() }),
     });
     closeForm();
+    toast.show(
+      'grow',
+      t('toast.planted.title'),
+      t('toast.planted.text', { tree: tree.name }),
+    );
     /* Straight into the new tree: making a family and then being shown a
        list containing it would be one screen too many. */
     await router.push({ name: 'tree', params: { treeId: tree.id } });
@@ -222,7 +240,7 @@ async function onCreate(): Promise<void> {
     createError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'The tree could not be created. Please try again.';
+        : t('home.createFailed');
   } finally {
     saving.value = false;
   }
@@ -232,11 +250,17 @@ async function onCreate(): Promise<void> {
 <template>
   <section>
     <header class="head">
-      <div class="head__text">
-        <h1>My trees</h1>
-        <p class="head__tagline">
-          Every tree you belong to, in one place.
-        </p>
+      <div class="head__who">
+        <BearFace
+          mood="happy"
+          :size="56"
+        />
+        <div class="head__text">
+          <h1>{{ t('common.myTrees') }}</h1>
+          <p class="head__tagline">
+            {{ t('home.tagline') }}
+          </p>
+        </div>
       </div>
 
       <div class="head__actions">
@@ -265,7 +289,7 @@ async function onCreate(): Promise<void> {
             />
             <path d="M19 8v6M22 11h-6" />
           </svg>
-          Add a family
+          {{ t('home.addFamily') }}
         </button>
       </div>
     </header>
@@ -280,10 +304,10 @@ async function onCreate(): Promise<void> {
       @submit.prevent="onCreate"
     >
       <h2 class="create__title">
-        Add a family
+        {{ t('home.addFamily') }}
       </h2>
 
-      <label for="tree-name">Family or tree name</label>
+      <label for="tree-name">{{ t('home.nameLabel') }}</label>
       <input
         id="tree-name"
         v-model="name"
@@ -295,7 +319,7 @@ async function onCreate(): Promise<void> {
         autofocus
       />
 
-      <label for="tree-description">Description <span class="create__optional">(optional)</span></label>
+      <label for="tree-description">{{ t('home.descLabel') }} <span class="create__optional">{{ t('home.optional') }}</span></label>
       <textarea
         id="tree-description"
         v-model="description"
@@ -317,7 +341,7 @@ async function onCreate(): Promise<void> {
           type="submit"
           :disabled="saving"
         >
-          {{ saving ? 'Creating…' : 'Create tree' }}
+          {{ saving ? t('home.creating') : t('home.create') }}
         </button>
         <button
           type="button"
@@ -325,7 +349,7 @@ async function onCreate(): Promise<void> {
           :disabled="saving"
           @click="closeForm"
         >
-          Cancel
+          {{ t('common.cancel') }}
         </button>
       </div>
     </form>
@@ -342,7 +366,7 @@ async function onCreate(): Promise<void> {
         id="invitations-title"
         class="banner__title"
       >
-        Waiting for your answer
+        {{ t('home.waiting') }}
       </h2>
 
       <ul class="banner__list">
@@ -351,11 +375,24 @@ async function onCreate(): Promise<void> {
           :key="invitation.membershipId"
           class="banner__item"
         >
-          <span class="banner__text">
-            <strong>{{ invitation.treeName }}</strong> invited you as
-            {{ invitation.role.toLowerCase() }} — sent by
-            {{ invitation.invitedBy }}, expires {{ dayOf(invitation.expiresAt) }}.
-          </span>
+          <i18n-t
+            keypath="home.invitedAs"
+            tag="span"
+            class="banner__text"
+          >
+            <template #tree>
+              <strong>{{ invitation.treeName }}</strong>
+            </template>
+            <template #role>
+              {{ t(`roles.${invitation.role.toLowerCase()}`) }}
+            </template>
+            <template #by>
+              {{ invitation.invitedBy }}
+            </template>
+            <template #date>
+              {{ dayOf(invitation.expiresAt) }}
+            </template>
+          </i18n-t>
 
           <span class="banner__actions">
             <button
@@ -364,7 +401,7 @@ async function onCreate(): Promise<void> {
               :disabled="acting"
               @click="answerInvitation(invitation, true)"
             >
-              Accept
+              {{ t('home.accept') }}
             </button>
             <button
               type="button"
@@ -372,7 +409,7 @@ async function onCreate(): Promise<void> {
               :disabled="acting"
               @click="answerInvitation(invitation, false)"
             >
-              Decline
+              {{ t('home.decline') }}
             </button>
           </span>
         </li>
@@ -390,7 +427,7 @@ async function onCreate(): Promise<void> {
         id="nominations-title"
         class="banner__title"
       >
-        You have been named a successor
+        {{ t('home.successorTitle') }}
       </h2>
 
       <ul class="banner__list">
@@ -399,12 +436,21 @@ async function onCreate(): Promise<void> {
           :key="nomination.treeId"
           class="banner__item"
         >
-          <span class="banner__text">
-            <strong>{{ nomination.treeName }}</strong> —
-            {{ nomination.ownerName }} nominated you to take the tree over on
-            {{ dayOf(nomination.nominatedAt) }}. Ownership moves only when you
-            accept.
-          </span>
+          <i18n-t
+            keypath="home.nominated"
+            tag="span"
+            class="banner__text"
+          >
+            <template #tree>
+              <strong>{{ nomination.treeName }}</strong>
+            </template>
+            <template #owner>
+              {{ nomination.ownerName }}
+            </template>
+            <template #date>
+              {{ dayOf(nomination.nominatedAt) }}
+            </template>
+          </i18n-t>
 
           <span class="banner__actions">
             <button
@@ -413,7 +459,7 @@ async function onCreate(): Promise<void> {
               :disabled="acting"
               @click="answerNomination(nomination, true)"
             >
-              Accept ownership
+              {{ t('home.acceptOwnership') }}
             </button>
             <button
               type="button"
@@ -421,7 +467,7 @@ async function onCreate(): Promise<void> {
               :disabled="acting"
               @click="answerNomination(nomination, false)"
             >
-              Decline
+              {{ t('home.decline') }}
             </button>
           </span>
         </li>
@@ -436,24 +482,39 @@ async function onCreate(): Promise<void> {
       {{ bannerError }}
     </p>
 
+    <!-- Hidden while the create form is open and there is nothing else to
+         show: "you have no trees — use Add a family" is not something to
+         read underneath the Add a family form you are already filling in. -->
     <AsyncState
+      v-if="!(creating && isEmpty && store.trees.status === 'ready')"
       :state="store.trees"
       :empty="isEmpty"
+      art="none"
       @retry="store.fetch()"
     >
       <template #empty>
-        <p>
-          You have no trees yet — and nobody has invited you to theirs.
-          Use <strong>Add a family</strong> above to start one: you will
-          become its owner and can invite the rest of the family from
-          there.
-        </p>
+        <EmptyHero>
+          <h2>{{ t('home.emptyTitle') }}</h2>
+          <p class="hero__lead">
+            {{ t('home.emptyLead') }}
+          </p>
+          <p>
+            {{ t('home.emptyBody') }}
+          </p>
+          <button
+            type="button"
+            class="hero__cta"
+            @click="openForm"
+          >
+            {{ t('home.addFamily') }}
+          </button>
+        </EmptyHero>
       </template>
 
       <dl class="stats">
         <div class="stat">
           <dt class="stat__label">
-            Trees
+            {{ t('home.statTrees') }}
           </dt>
           <dd class="stat__value">
             {{ store.trees.data.length }}
@@ -461,7 +522,7 @@ async function onCreate(): Promise<void> {
         </div>
         <div class="stat">
           <dt class="stat__label">
-            People
+            {{ t('home.statPeople') }}
           </dt>
           <dd class="stat__value">
             {{ statValue(countsReady, store.counts.data.people) }}
@@ -469,7 +530,7 @@ async function onCreate(): Promise<void> {
         </div>
         <div class="stat">
           <dt class="stat__label">
-            Memories
+            {{ t('home.statMemories') }}
           </dt>
           <dd class="stat__value">
             {{ statValue(countsReady, store.counts.data.memories) }}
@@ -485,14 +546,14 @@ async function onCreate(): Promise<void> {
         class="counts"
         role="alert"
       >
-        The totals could not be loaded.
+        {{ t('home.totalsFailed') }}
         <span class="counts__detail">{{ store.counts.error }}</span>
         <button
           type="button"
           class="counts__retry"
           @click="store.fetch()"
         >
-          Try again
+          {{ t('common.tryAgain') }}
         </button>
       </p>
 
@@ -535,6 +596,13 @@ async function onCreate(): Promise<void> {
   gap: 1rem;
   flex-wrap: wrap;
   margin-bottom: 1.1rem;
+}
+
+.head__who {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
 }
 
 .head__text {

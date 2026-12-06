@@ -7,8 +7,9 @@
 #   api-contract   does the built server, started the way production starts
 #                  it, answer every row of docs/api.md with the documented
 #                  status code?
-#   web            does the frontend lint, typecheck, build, and does
-#                  `npm run check` still find the domain rules it guards?
+#   web            does the frontend lint, typecheck, pass its Vitest suite,
+#                  build, and does `npm run check` still find the domain
+#                  rules it guards?
 #   stack          does `docker compose up` actually produce a working
 #                  application — images build, nginx serves the SPA, the API
 #                  answers through the proxy, and the browser stories pass
@@ -114,9 +115,12 @@ jobs:
         working-directory: api
         run: npx prisma migrate deploy
 
-      - name: Unit tests
+      # With coverage, because `coverageThreshold` in api/package.json turns
+      # "every service has tests" from an intention into a failing build: a
+      # service under 90% of its lines, statements or functions fails here.
+      - name: Unit tests (coverage gate on services)
         working-directory: api
-        run: npm test
+        run: npm run test:cov
 
       - name: E2E tests (Jest, against the service database)
         working-directory: api
@@ -219,6 +223,12 @@ jobs:
       - name: Domain checks
         working-directory: web
         run: npm run check
+
+      # Vitest + Vue Test Utils: validation rules and the components that use
+      # them (login, person form, loading/empty/error states).
+      - name: Unit and component tests
+        working-directory: web
+        run: npm test
 
       - name: Build
         working-directory: web

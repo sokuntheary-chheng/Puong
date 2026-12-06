@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ApiError, createPerson, updatePerson, uploadPhoto } from '../services/api';
 import { ALLOWED_IMAGE_LABELS, MAX_IMAGE_MB, validatePhoto } from '../utils/memoryValidation';
 import { validatePerson } from '../utils/personValidation';
+import { localiseValidation } from '../utils/validationText';
 import type { Person } from '../types';
 
 /**
@@ -30,6 +32,8 @@ const emit = defineEmits<{
   saved: [person: Person];
   close: [];
 }>();
+
+const { t, locale } = useI18n();
 
 const fullName = ref(props.person?.fullName ?? '');
 const nickname = ref(props.person?.nickname ?? '');
@@ -60,12 +64,12 @@ const errors = computed(() =>
 /** Shown once the user has submitted, or left the field. */
 function errorFor(field: 'fullName' | 'dates'): string | null {
   if (!submitted.value) return null;
-  return errors.value[field] ?? null;
+  return localiseValidation(errors.value[field], t, locale.value);
 }
 
 function photoError(): string | null {
   if (!submitted.value) return null;
-  return validatePhoto(photo.value);
+  return localiseValidation(validatePhoto(photo.value), t, locale.value);
 }
 
 function onFileChange(event: Event): void {
@@ -139,7 +143,7 @@ async function onSubmit(): Promise<void> {
     serverError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'The person could not be saved. Please try again.';
+        : t('personForm.failed');
   } finally {
     saving.value = false;
   }
@@ -153,14 +157,14 @@ async function onSubmit(): Promise<void> {
     @submit.prevent="onSubmit"
   >
     <h2 class="pform__title">
-      {{ person === null ? 'Add a person' : `Edit ${person.fullName}` }}
+      {{ person === null ? t('personForm.add') : t('personForm.edit', { name: person.fullName }) }}
     </h2>
 
     <div
       class="pform__field"
       :class="{ 'pform__field--invalid': errorFor('fullName') }"
     >
-      <label for="person-fullName">Full name <span aria-hidden="true">*</span></label>
+      <label for="person-fullName">{{ t('personForm.fullName') }} <span aria-hidden="true">*</span></label>
       <input
         id="person-fullName"
         v-model="fullName"
@@ -177,13 +181,13 @@ async function onSubmit(): Promise<void> {
         class="pform__hint"
         :class="{ 'pform__hint--error': errorFor('fullName') }"
       >
-        {{ errorFor('fullName') ?? 'Required — everything else is optional (FR-4.1).' }}
+        {{ errorFor('fullName') ?? t('personForm.fullNameHint') }}
       </p>
     </div>
 
     <div class="pform__row">
       <div class="pform__field">
-        <label for="person-nickname">Nickname</label>
+        <label for="person-nickname">{{ t('personForm.nickname') }}</label>
         <input
           id="person-nickname"
           v-model="nickname"
@@ -195,23 +199,23 @@ async function onSubmit(): Promise<void> {
       </div>
 
       <div class="pform__field">
-        <label for="person-gender">Gender</label>
+        <label for="person-gender">{{ t('personForm.gender') }}</label>
         <select
           id="person-gender"
           v-model="gender"
           name="gender"
         >
           <option value="">
-            not recorded
+            {{ t('personForm.notRecorded') }}
           </option>
           <option value="FEMALE">
-            Female
+            {{ t('gender.FEMALE') }}
           </option>
           <option value="MALE">
-            Male
+            {{ t('gender.MALE') }}
           </option>
           <option value="OTHER">
-            Other
+            {{ t('gender.OTHER') }}
           </option>
         </select>
       </div>
@@ -223,7 +227,7 @@ async function onSubmit(): Promise<void> {
     >
       <div class="pform__row">
         <span class="pform__half">
-          <label for="person-birthDate">Born</label>
+          <label for="person-birthDate">{{ t('personForm.born') }}</label>
           <input
             id="person-birthDate"
             v-model="birthDate"
@@ -232,7 +236,7 @@ async function onSubmit(): Promise<void> {
           />
         </span>
         <span class="pform__half">
-          <label for="person-deathDate">Died</label>
+          <label for="person-deathDate">{{ t('personForm.died') }}</label>
           <input
             id="person-deathDate"
             v-model="deathDate"
@@ -246,10 +250,7 @@ async function onSubmit(): Promise<void> {
         class="pform__hint"
         :class="{ 'pform__hint--error': errorFor('dates') }"
       >
-        {{
-          errorFor('dates') ??
-            'YYYY-MM-DD. A death date before the birth date is refused (FR-4.2).'
-        }}
+        {{ errorFor('dates') ?? t('personForm.datesHint') }}
       </p>
     </div>
 
@@ -260,11 +261,11 @@ async function onSubmit(): Promise<void> {
         type="checkbox"
         name="isLiving"
       />
-      <label for="person-isLiving">Still living</label>
+      <label for="person-isLiving">{{ t('personForm.living') }}</label>
     </div>
 
     <div class="pform__field">
-      <label for="person-bio">Biography</label>
+      <label for="person-bio">{{ t('personForm.bio') }}</label>
       <textarea
         id="person-bio"
         v-model="bio"
@@ -273,8 +274,7 @@ async function onSubmit(): Promise<void> {
         maxlength="4000"
       />
       <p class="pform__hint">
-        Optional — a name, a birth date and a photograph or a biography make a
-        complete profile (FR-4.3).
+        {{ t('personForm.bioHint') }}
       </p>
     </div>
 
@@ -282,7 +282,7 @@ async function onSubmit(): Promise<void> {
       class="pform__field"
       :class="{ 'pform__field--invalid': photoError() }"
     >
-      <label for="person-photo">Photograph</label>
+      <label for="person-photo">{{ t('personForm.photo') }}</label>
 
       <img
         v-if="currentPhotoUrl && photo === null"
@@ -304,7 +304,11 @@ async function onSubmit(): Promise<void> {
       >
         {{
           photoError() ??
-            `${photoName === '' ? 'Optional' : photoName} — ${ALLOWED_IMAGE_LABELS}, up to ${MAX_IMAGE_MB} MB (FR-6.2).`
+            t('personForm.photoHint', {
+              name: photoName === '' ? t('personForm.optional') : photoName,
+              types: ALLOWED_IMAGE_LABELS,
+              max: MAX_IMAGE_MB,
+            })
         }}
       </p>
       <button
@@ -313,7 +317,7 @@ async function onSubmit(): Promise<void> {
         class="pform__clear"
         @click="onClearPhoto"
       >
-        Remove the chosen file
+        {{ t('personForm.clear') }}
       </button>
     </div>
 
@@ -330,7 +334,7 @@ async function onSubmit(): Promise<void> {
         type="submit"
         :disabled="saving"
       >
-        {{ saving ? 'Saving…' : person === null ? 'Add person' : 'Save changes' }}
+        {{ saving ? t('common.saving') : person === null ? t('personForm.saveAdd') : t('personForm.saveEdit') }}
       </button>
       <button
         type="button"
@@ -338,7 +342,7 @@ async function onSubmit(): Promise<void> {
         :disabled="saving"
         @click="emit('close')"
       >
-        Cancel
+        {{ t('common.cancel') }}
       </button>
     </div>
   </form>

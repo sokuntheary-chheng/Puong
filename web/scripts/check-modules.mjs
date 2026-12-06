@@ -30,6 +30,11 @@ const modules = {
   'gen.mjs': 'src/services/generations.ts',
 };
 
+/* On Windows npx is a .cmd shim, which Node refuses to start without a shell,
+   so there it goes through one — with the one argument that is a path quoted. */
+const windows = process.platform === 'win32';
+const quote = (value) => (windows ? JSON.stringify(value) : value);
+
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 
@@ -42,10 +47,10 @@ for (const [outName, src] of Object.entries(modules)) {
       src,
       '--bundle',
       '--format=esm',
-      `--outfile=${join(outDir, outName)}`,
+      quote(`--outfile=${join(outDir, outName)}`),
       '--log-level=error',
     ],
-    { cwd: webRoot, stdio: ['ignore', 'ignore', 'inherit'] },
+    { cwd: webRoot, stdio: ['ignore', 'ignore', 'inherit'], shell: windows },
   );
 }
 

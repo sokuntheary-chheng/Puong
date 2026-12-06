@@ -35,3 +35,7 @@ uploads/
 
 # TLS certificates — generated on first start, or dropped in by hand
 certs/
+
+# Database and photograph backups written by the `backup` service — a family's
+# data, not source code. Copy them somewhere else; do not commit them.
+/backups/

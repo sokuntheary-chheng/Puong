@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { demo } from './services/api';
+import BearFace from './components/BearFace.vue';
+import ConfirmHost from './components/ConfirmHost.vue';
+import FooterArt from './components/FooterArt.vue';
+import ToastHost from './components/ToastHost.vue';
+import { useI18n } from 'vue-i18n';
+import { useTheme } from './composables/useTheme';
+import { setLocale } from './i18n';
+import VerifyBanner from './components/VerifyBanner.vue';
+import { demo, saveLocale } from './services/api';
 import { useSessionStore } from './stores/session';
 
 /**
@@ -15,6 +23,22 @@ import { useSessionStore } from './stores/session';
  * browser and says so, rather than pretending the server broke.
  */
 const session = useSessionStore();
+const { isDark, toggle: toggleTheme } = useTheme();
+const { t, locale } = useI18n();
+
+/** The demo controls are for a lecturer clicking around: `VITE_DEMO=false` hides them. */
+const showDemo = import.meta.env.VITE_DEMO !== 'false';
+
+/** The other language's own name: the button offers where you can go. */
+const otherLanguage = computed(() => (locale.value === 'km' ? 'EN' : 'ខ្មែរ'));
+
+function switchLanguage(): void {
+  const next = locale.value === 'km' ? 'en' : 'km';
+  setLocale(next);
+  /* Signed in: remember it server-side too, so the emails follow. A failure
+     here changes nothing the person can see, so it is not reported. */
+  if (session.isSignedIn) void saveLocale(next).catch(() => undefined);
+}
 const route = useRoute();
 const router = useRouter();
 
@@ -62,7 +86,7 @@ watch(
   () => session.isSignedIn,
   (signedIn) => {
     if (signedIn) return;
-    if (route.meta.public === true) return;
+    if (route.meta.public === true || route.meta.open === true) return;
     void router.push({ name: 'login', query: { next: route.fullPath } });
   },
 );
@@ -94,6 +118,10 @@ function armFailure(): void {
 
 <template>
   <div class="shell">
+    <a
+      class="skip-link"
+      href="#main"
+    >{{ t('common.skipToContent') }}</a>
     <header class="shell__bar">
       <RouterLink
         to="/"
@@ -103,57 +131,28 @@ function armFailure(): void {
           class="shell__mark"
           aria-hidden="true"
         >
-          <svg
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect
-              x="9"
-              y="2.5"
-              width="6"
-              height="5"
-              rx="1.5"
-            />
-            <rect
-              x="2.5"
-              y="16.5"
-              width="6"
-              height="5"
-              rx="1.5"
-            />
-            <rect
-              x="15.5"
-              y="16.5"
-              width="6"
-              height="5"
-              rx="1.5"
-            />
-            <path d="M12 7.5V13M5.5 13h13M5.5 13v3.5M18.5 13v3.5" />
-          </svg>
+          <BearFace
+            mood="happy"
+            :size="34"
+          />
         </span>
         <span class="shell__names">
           <span class="shell__name">Puong</span>
-          <span class="shell__tag">Your family’s story, connected.</span>
+          <span class="shell__tag">{{ t('common.tagline') }}</span>
         </span>
       </RouterLink>
       <nav
         class="shell__nav"
-        aria-label="Main"
+        :aria-label="t('common.mainNav')"
       >
         <RouterLink to="/">
-          My trees
+          {{ t('common.myTrees') }}
         </RouterLink>
         <RouterLink
           v-if="!session.isSignedIn"
           to="/login"
         >
-          Log in
+          {{ t('common.logIn') }}
         </RouterLink>
         <button
           v-else
@@ -161,14 +160,14 @@ function armFailure(): void {
           class="shell__out"
           @click="onLogout"
         >
-          Log out
+          {{ t('common.logOut') }}
         </button>
         <RouterLink
           v-if="treeId !== ''"
           class="shell__icon"
           :to="{ name: 'search', params: { treeId } }"
-          aria-label="Search this tree"
-          title="Search this tree"
+          :aria-label="t('common.searchTree')"
+          :title="t('common.searchTree')"
         >
           <svg
             viewBox="0 0 24 24"
@@ -188,29 +187,103 @@ function armFailure(): void {
             <path d="m16.5 16.5 4 4" />
           </svg>
         </RouterLink>
+        <button
+          type="button"
+          class="shell__lang"
+          :aria-label="t('common.language')"
+          :title="t('common.language')"
+          :lang="locale === 'km' ? 'en' : 'km'"
+          @click="switchLanguage"
+        >
+          {{ otherLanguage }}
+        </button>
+        <button
+          type="button"
+          class="shell__icon shell__theme"
+          :aria-label="isDark ? t('common.switchToLight') : t('common.switchToDark')"
+          :title="isDark ? t('common.switchToLight') : t('common.switchToDark')"
+          @click="toggleTheme"
+        >
+          <svg
+            v-if="isDark"
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="4"
+            />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+        </button>
+        <RouterLink
+          v-if="session.isSignedIn"
+          class="shell__who"
+          to="/account"
+          :aria-label="t('common.account')"
+          :title="t('common.signedInAs', { name: session.currentDisplayName }) + ' — ' + t('common.account')"
+        >
+          {{ initialsOf(session.currentDisplayName) }}
+        </RouterLink>
         <span
+          v-else
           class="shell__who"
           role="img"
-          :aria-label="
-            session.isSignedIn
-              ? `Signed in as ${session.currentDisplayName}`
-              : 'Not signed in'
-          "
-          :title="
-            session.isSignedIn
-              ? session.currentDisplayName
-              : 'Not signed in — log in to open a tree'
-          "
-        >{{ session.isSignedIn ? initialsOf(session.currentDisplayName) : '?' }}</span>
+          :aria-label="t('common.notSignedIn')"
+          :title="t('common.notSignedInHint')"
+        >?</span>
       </nav>
     </header>
+    <VerifyBanner />
 
-    <main class="shell__main">
+    <ToastHost />
+    <ConfirmHost />
+
+    <main
+      id="main"
+      class="shell__main"
+      tabindex="-1"
+    >
       <RouterView />
     </main>
 
+    <FooterArt />
     <footer class="shell__foot">
-      <details>
+      <p class="shell__credit">
+        <BearFace
+          mood="sleep"
+          :size="26"
+        />
+        {{ t('common.footerCredit') }}
+        <span class="shell__legal">
+          <RouterLink to="/privacy">{{ t('common.privacy') }}</RouterLink>
+          ·
+          <RouterLink to="/terms">{{ t('common.terms') }}</RouterLink>
+        </span>
+      </p>
+      <details v-if="showDemo">
         <summary>Demo controls</summary>
 
         <div class="controls">
@@ -278,7 +351,11 @@ function armFailure(): void {
      comfortably rather than being squeezed. */
   padding: 0.9rem 1.5rem;
   border-bottom: var(--hairline) solid var(--border);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .shell__brand {
@@ -295,11 +372,16 @@ function armFailure(): void {
 .shell__mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-control);
-  background: var(--primary);
-  color: var(--surface);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--sand);
+  overflow: hidden;
+  transition: transform 0.2s ease;
+}
+
+.shell__brand:hover .shell__mark {
+  transform: rotate(-6deg) scale(1.06);
 }
 
 .shell__names {
@@ -371,6 +453,15 @@ function armFailure(): void {
     background-color 0.15s ease;
 }
 
+/* The theme switch is a button wearing the search icon's clothes. */
+.shell__theme {
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
 .shell__icon:hover {
   background: var(--primary-soft);
   color: var(--primary);
@@ -401,10 +492,46 @@ function armFailure(): void {
 
 .shell__foot {
   border-top: var(--hairline) solid var(--border);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   padding: 0.5rem 1.5rem;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+.shell__lang {
+  min-height: 32px;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  background: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.shell__legal {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+.shell__legal a {
+  color: var(--text-muted);
+}
+
+a.shell__who {
+  text-decoration: none;
+  color: var(--text);
+}
+
+a.shell__who:hover {
+  outline: 2px solid var(--primary);
+  text-decoration: none;
+}
+
+.shell__credit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
 }
 
 .controls {

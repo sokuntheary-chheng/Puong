@@ -66,6 +66,14 @@ Two endpoints are limited per client address, ahead of everything else:
 |---|---|---|
 | `POST /api/auth/register` | 10 / minute | every request |
 | `POST /api/auth/login` | 10 / minute | **failed** attempts only — signing in successfully is free |
+| `POST /api/auth/forgot-password` | 5 / minute | every request |
+| `POST /api/auth/reset-password` | 10 / minute | every request |
+| `POST /api/auth/verify-email` | 20 / minute | every request |
+| `POST /api/auth/verify-email/resend` | 3 / minute | every request |
+| `POST /api/auth/change-password` | 5 / minute | every request — and a wrong current password also counts as a failed login |
+| `POST /api/auth/2fa/verify` | 20 / minute | every request — and a wrong code also counts as a failed login (10 per minute per address) |
+| `POST /api/auth/2fa/setup`, `enable`, `disable` | 10 / minute | every request |
+| `POST /api/auth/2fa/recovery-codes`, `delete-account` | 5 / minute | every request — and a wrong password or code also counts as a failed login |
 | every other route | 600 / minute | a backstop against a runaway loop, not a policy for people |
 
 Over the limit is a **429** with `Retry-After: 60` and the same three-field
@@ -109,6 +117,99 @@ Sending one anyway is a **400** (`forbidNonWhitelisted`), not a quiet ignore.
 | POST | `/api/auth/login` | anyone | `{ email, password }` | 200 `{ user }` + `Set-Cookie` | 400, 401, 429 |
 | POST | `/api/auth/logout` | anyone (a missing cookie is not an error) | – | 204, cookie cleared **and** the session revoked server-side | – |
 | GET | `/api/auth/me` | the session | – | 200 `User` | 401 (including a token this logout revoked) |
+| POST | `/api/auth/verify-email` | anyone holding the emailed link | `{ token }` | 204 — `emailVerifiedAt` is set | 400 (wrong, used, expired — one message), 429 |
+| POST | `/api/auth/verify-email/resend` | the session | – | 204 — a fresh link replaces the old one; nothing if already verified | 401, 429 |
+| POST | `/api/auth/forgot-password` | anyone | `{ email }` | **202, always, empty body** | 400 (not an email), 429 |
+| POST | `/api/auth/reset-password` | anyone holding the emailed link | `{ token, password }` | 204 — password replaced, **every session revoked**, other reset links deleted | 400 (bad link, or password outside 8–72 characters), 429 |
+| POST | `/api/auth/change-password` | the session | `{ currentPassword, newPassword }` | 204 + a fresh `Set-Cookie` — every *other* session is revoked, this one stays | 400 (wrong current password — never 401 — or new = current), 401, 429 |
+| POST | `/api/auth/2fa/setup` | the session | – | 200 `{ secret, otpauthUri }` — a fresh seed, stored encrypted, not yet in force | 401, 409 (already on) |
+| POST | `/api/auth/2fa/enable` | the session | `{ code }` | 200 `{ recoveryCodes: string[8] }` — **shown once** | 400, 401 |
+| POST | `/api/auth/2fa/disable` | the session | `{ password, code }` (a recovery code works as the code) | 204 | 400, 401, 429 |
+| POST | `/api/auth/2fa/recovery-codes` | the session | `{ password, code }` | 200 `{ recoveryCodes: string[8] }` — **replaces the old set, which stops working at once; shown once** | 400 (wrong password or code, or two-step is off), 401, 429 |
+| POST | `/api/auth/locale` | the session | `{ locale: "en" | "km" }` | 204 — the language of the emails | 400, 401 |
+| POST | `/api/auth/delete-account` | the session | `{ password, code? }` (`code` only when two-step is on) | 204 + the cookie cleared | 400 (wrong password or code), 401, 409 (**still owns a tree** — the message names it), 429 |
+| POST | `/api/auth/2fa/verify` | anyone holding a challenge | `{ challenge, code }` | 200 `{ user }` + `Set-Cookie` | 401 (wrong code, or an expired challenge), 429 |
+
+#### Two-step login (optional, TOTP)
+
+A member can add a six-digit code from an authenticator app after the password.
+
+- `POST /auth/login` answers **200 `{ twoFactorRequired: true, challenge }` and sets no
+  cookie** when the account has it on. The challenge is a five-minute token that means
+  only "this password was right", and it is signed with a **different key** from the
+  session cookie — pasted into the cookie jar it is a signature failure, not a login.
+  (Otherwise the password alone would be enough, which is the whole point.)
+- `POST /auth/2fa/verify` takes the challenge and a code. A code works **once**: the step
+  of the last accepted code is stored and the update is conditional, so two simultaneous
+  submissions cannot both succeed. A wrong code is a 401 and counts toward the same
+  per-address limit as a wrong password.
+- **Recovery codes**: eight one-time codes, returned once by `2fa/enable`, stored only as
+  SHA-256. Any endpoint that takes a code also takes one of them.
+- The seed is stored **AES-256-GCM encrypted**, keyed from `TOTP_SECRET_KEY` (or, if unset,
+  from `JWT_SECRET`). Pin `TOTP_SECRET_KEY` if you ever rotate `JWT_SECRET`, or enrolled
+  authenticator apps stop working.
+- Turning it off needs the password **and** a code: a stolen session alone cannot remove it.
+
+#### Deleting an account
+
+`POST /auth/delete-account` needs the password (and a code when two-step login is on). It is
+refused with **409** while the member still owns a tree: a tree is the family's, so it must be
+handed over (succession) or deleted first. Then, in one transaction: the member's **private**
+memories are deleted; the people they added and the memories they shared with a tree are moved
+to that tree's **owner** (so the record stays, with no dangling author); the account row goes,
+and with it memberships, recovery codes, link tokens and known devices (all `ON DELETE
+CASCADE`). A confirmation email follows. Uploaded files of deleted private memories are left
+on disk — see `docs/security.md`.
+
+#### New sign-in alerts and language
+
+After every successful sign-in (with a code, if two-step login is on) the browser-and-system is
+reduced to a label such as "Chrome on Windows" and looked up in `KnownDevice`. A new one is
+remembered and, if the member had any device on record, announced by email; the first one ever
+is silent. Only the label and its hash are kept — no address, no full user-agent. The alert
+never blocks or fails a sign-in.
+
+`User.locale` (`en` | `km`) is set at registration (`locale` in the body, optional) and by
+`POST /auth/locale`; every email is written in it (`api/src/mail/templates.ts`).
+
+#### Changing a password
+
+`POST /auth/change-password` needs the current password. It stamps `sessionRevokedAt`
+(every other device is signed out), answers with a new cookie issued a millisecond *after
+the stamp* so this browser stays signed in, and emails an alert to the address on file.
+The same alert follows a password reset. A wrong current password is a **400, not a 401**:
+a 401 means "your session is gone" and the browser app would sign the member out.
+
+#### Invitation emails
+
+Adding a member with status `INVITED` also emails them (inviter, tree, role, where to
+answer). It is sent after the row exists and can never fail the invitation.
+
+#### Email verification and password reset
+
+Both are **single-use links** sent by email (`MailService`). The token is
+32 random bytes; the database keeps only its keyed HMAC-SHA-256 (`AuthToken.tokenHash`, keyed from `JWT_SECRET`),
+so a copy of the table is not a set of working links. A user has at most one
+live link of each kind — asking again replaces the old one. A verification
+link lasts 24 hours, a reset link one hour. A link that is wrong, already used,
+expired or of the other kind is the same **400** with the same message.
+
+- `POST /auth/forgot-password` answers **202 whether or not the address has an
+  account**, and does the work (a write and an email) *without waiting for it*,
+  so neither the body nor the response time says who is registered.
+- `POST /auth/reset-password` replaces the hash, stamps `sessionRevokedAt`
+  (a reset is what you do when you think someone else has your password, so
+  their session must stop working), and deletes other unspent reset links.
+  It does not sign you in. Following the link also proves the inbox, so the
+  address is marked verified.
+- Verification is **shown, not enforced**: `User.emailVerifiedAt` is `null`
+  until the link is followed, the browser app shows a banner with a "send it
+  again" button, and nothing is blocked. Accounts that existed before this
+  feature were marked verified by migration.
+- Delivery: set `SMTP_HOST` (see `api/.env.example`). With none, the message is
+  printed to the server log outside production — and **not** in production
+  unless `MAIL_MODE=console` is set, because a reset link in a log is a
+  working credential.
 
 A failed login answers **401 with the same sentence whether the email exists
 or the password was wrong** (`Email or password is incorrect.`), so the

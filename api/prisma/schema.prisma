@@ -78,6 +78,26 @@ model User {
   /// to be holding", and a copy taken earlier would live for seven days.
   sessionRevokedAt DateTime?
 
+  /// When the owner of this address proved it by following the emailed link
+  /// (or by resetting a password through one — the same proof). Null means
+  /// "not yet". Nothing is blocked on it: it is shown, and it is what lets a
+  /// reset email be believed to reach a person who can read it.
+  emailVerifiedAt DateTime?
+
+  /// Two-step login (TOTP). The shared secret is stored **encrypted**
+  /// (AES-256-GCM), never in clear: a copy of this table must not be a copy
+  /// of everybody's second factor. It is set while the member is enrolling
+  /// and only counts once `totpEnabledAt` is set by a first correct code.
+  totpSecretEnc String?
+  totpEnabledAt DateTime?
+  /// The 30-second step of the last code accepted, so the same code cannot
+  /// be used twice (a code is valid for ~90 seconds; a replay would work).
+  totpLastStep  Int?
+
+  /// The language the interface and the emails use for this member: `en` or
+  /// `km`. Set at registration from the browser, and whenever they switch.
+  locale String @default("en")
+
   /// The trees this user created. A tree keeps its owner even if the owner
   /// leaves the family story, so the relation is restrictive rather than
   /// cascading: there is deliberately no delete-user endpoint in M2.
@@ -86,6 +106,65 @@ model User {
   memberships      Membership[]
   createdPeople    Person[]     @relation("PersonCreator")
   authoredMemories Memory[]     @relation("MemoryAuthor")
+  authTokens       AuthToken[]
+  recoveryCodes    RecoveryCode[]
+  knownDevices     KnownDevice[]
+}
+
+/// A browser-and-system this member has signed in from before. The first
+/// sign-in from a combination we have not seen sends a "new sign-in" email.
+///
+/// Deliberately coarse: a label such as "Chrome on Windows" and a hash of it,
+/// no address and no full user-agent. An address changes with every café and
+/// would turn the alert into noise, and keeping it would be keeping a
+/// location history nobody asked for.
+model KnownDevice {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fingerprint String
+  label       String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([userId, fingerprint])
+}
+
+/// One-time codes for when the phone is lost. Only the SHA-256 is stored.
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+enum AuthTokenType {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+/// A single-use link sent by email: confirm an address, or reset a password.
+///
+/// Only a keyed HMAC-SHA-256 of the token is stored. The token itself exists in the
+/// email and nowhere else, so a copy of this table is not a set of working
+/// links — the same reason passwords are hashed.
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  /// Set the moment the link is followed; a used token is dead even if it
+  /// has not expired.
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
 }
 
 model Tree {
