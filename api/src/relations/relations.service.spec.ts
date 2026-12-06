@@ -3,6 +3,10 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  missingRecordError,
+  uniqueViolationError,
+} from '../testing/prisma-mock';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RelationsService } from './relations.service';
 
@@ -126,6 +130,51 @@ describe('RelationsService (FR-5)', () => {
     );
     expect(prisma.relation.deleteMany).toHaveBeenCalledWith({
       where: { id: 'r-from-elsewhere', treeId: 't1' },
+    });
+  });
+
+  describe('listing, and what happens when the write goes wrong', () => {
+    it('list returns the tree’s links', async () => {
+      const rows = [{ id: 'r1' }];
+      prisma.relation.findMany.mockResolvedValue(rows);
+
+      await expect(service.list('t1')).resolves.toBe(rows);
+      expect(prisma.relation.findMany).toHaveBeenCalledWith({
+        where: { treeId: 't1' },
+      });
+    });
+
+    it('list → 404 for a tree that does not exist', async () => {
+      prisma.tree.findUnique.mockResolvedValue(null);
+
+      await expect(service.list('nope')).rejects.toThrow(NotFoundException);
+      expect(prisma.relation.findMany).not.toHaveBeenCalled();
+    });
+
+    it('create → 404 when the tree is deleted between the check and the insert', async () => {
+      prisma.relation.create.mockRejectedValue(missingRecordError());
+
+      await expect(
+        service.create('t1', { fromId: 'a', toId: 'b', type: 'FRIEND' }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('create passes a duplicate link on untouched, for the filter to answer 409', async () => {
+      const violation = uniqueViolationError();
+      prisma.relation.create.mockRejectedValue(violation);
+
+      await expect(
+        service.create('t1', { fromId: 'a', toId: 'b', type: 'SPOUSE' }),
+      ).rejects.toBe(violation);
+    });
+
+    it('create → 404 for a tree that does not exist, before looking at anybody', async () => {
+      prisma.tree.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create('nope', { fromId: 'a', toId: 'b', type: 'FRIEND' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.person.findFirst).not.toHaveBeenCalled();
     });
   });
 });

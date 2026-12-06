@@ -543,4 +543,31 @@ describe('LoginThrottle', () => {
     jest.advanceTimersByTime(61_000);
     expect(() => throttle.assertAllowed('a')).not.toThrow();
   });
+
+  describe('AuthService.setLocale', () => {
+    it('stores Khmer as Khmer and anything else as English', async () => {
+      const prisma = createPrismaMock();
+      const service = new AuthService(
+        asPrisma(prisma),
+        {} as unknown as UsersService,
+        {} as unknown as JwtService,
+        { get: jest.fn() } as unknown as ConfigService,
+        new LoginThrottle(),
+        {} as unknown as AccountTokensService,
+        {} as unknown as MailService,
+      );
+
+      await service.setLocale('u1', 'km');
+      await service.setLocale('u1', 'fr');
+
+      expect(prisma.user.update).toHaveBeenNthCalledWith(1, {
+        where: { id: 'u1' },
+        data: { locale: 'km' },
+      });
+      expect(prisma.user.update).toHaveBeenNthCalledWith(2, {
+        where: { id: 'u1' },
+        data: { locale: 'en' },
+      });
+    });
+  });
 });

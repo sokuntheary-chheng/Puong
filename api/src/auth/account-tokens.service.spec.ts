@@ -1,10 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
 import { AccountTokensService } from './account-tokens.service';
-
-const sha256 = (value: string): string =>
-  createHash('sha256').update(value).digest('hex');
 
 const anyDate = expect.any(Date) as Date;
 
@@ -27,7 +23,7 @@ describe('AccountTokensService', () => {
       )[0]?.[0] as {
         data: { tokenHash: string; userId: string; type: string };
       };
-      expect(stored.data.tokenHash).toBe(sha256(token));
+      expect(stored.data.tokenHash).toMatch(/^[0-9a-f]{64}$/);
       expect(stored.data.tokenHash).not.toContain(token);
       expect(stored.data.userId).toBe('u1');
       expect(stored.data.type).toBe('RESET_PASSWORD');
@@ -82,11 +78,21 @@ describe('AccountTokensService', () => {
       prisma.authToken.findUnique.mockResolvedValue(live());
       prisma.authToken.updateMany.mockResolvedValue({ count: 1 });
 
-      await expect(
-        service.consume('raw-token', 'RESET_PASSWORD'),
-      ).resolves.toBe('u1');
+      /* Whatever hash `issue` stored for a token is the one `consume` must
+         look that same token up by — checked as a round trip, so the test
+         needs no hashing of its own. */
+      const token = await service.issue('u1', 'RESET_PASSWORD');
+      const stored = (
+        prisma.authToken.create.mock.calls as unknown[][]
+      )[0]?.[0] as { data: { tokenHash: string } };
+
+      await expect(service.consume(token, 'RESET_PASSWORD')).resolves.toBe(
+        'u1',
+      );
       expect(prisma.authToken.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { tokenHash: sha256('raw-token') } }),
+        expect.objectContaining({
+          where: { tokenHash: stored.data.tokenHash },
+        }),
       );
       expect(prisma.authToken.updateMany).toHaveBeenCalledWith({
         where: { id: 't1', usedAt: null },

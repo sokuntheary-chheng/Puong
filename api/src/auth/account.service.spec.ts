@@ -98,4 +98,27 @@ describe('AccountService.deleteAccount', () => {
       service.deleteAccount('u1', 'pw', undefined, '1.1.1.1'),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
+
+  it('still deletes the account when the farewell email cannot be sent', async () => {
+    mail.send.mockRejectedValue(new Error('smtp down'));
+
+    await expect(
+      service.deleteAccount('u1', 'pw', undefined, '1.1.1.1'),
+    ).resolves.toBeUndefined();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
+  });
+
+  it('passes the code on only when there is one, and never demands a second factor itself', async () => {
+    await service.deleteAccount('u1', 'pw', '123456', '1.1.1.1');
+
+    expect(twoFactor.confirmIdentity).toHaveBeenCalledWith(
+      'u1',
+      'pw',
+      '123456',
+      '1.1.1.1',
+      { requireSecondFactor: false },
+    );
+  });
 });

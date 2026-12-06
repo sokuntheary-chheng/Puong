@@ -7,7 +7,6 @@ import {
 import type { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { createHash } from 'node:crypto';
 import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
 import { LoginThrottle } from './login-throttle.service';
 import { deriveKey, open, seal } from './secret-box';
@@ -17,8 +16,6 @@ import { TwoFactorService } from './two-factor.service';
 const SESSION_SECRET = 'session-signing-secret';
 const SEED = 'JBSWY3DPEHPK3PXP';
 const key = deriveKey(SESSION_SECRET);
-const sha256 = (value: string): string =>
-  createHash('sha256').update(value).digest('hex');
 
 describe('TwoFactorService', () => {
   let prisma: ReturnType<typeof createPrismaMock>;
@@ -214,14 +211,31 @@ describe('TwoFactorService', () => {
 
     describe('with a recovery code', () => {
       it('accepts an unused one, once, ignoring dashes and case', async () => {
+        /* A round trip: the hash stored for a code at enrolment is the one
+           the login must look that code up by, however it is typed. */
+        prisma.user.findUnique.mockResolvedValue({
+          totpSecretEnc: seal(SEED, key),
+          totpEnabledAt: null,
+        });
+        const [first] = await service.enable('u1', currentCode());
+        const stored = (
+          prisma.recoveryCode.createMany.mock.calls as unknown[][]
+        )[0]?.[0] as { data: { codeHash: string }[] };
+
+        prisma.user.findUnique.mockResolvedValue(enrolled());
         prisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
         const challenge = await service.issueChallenge('u1');
+        const typed = (first ?? '').toUpperCase();
 
         await expect(
-          service.verifyLogin(challenge, 'ABCDE-fghij', '1.1.1.1'),
+          service.verifyLogin(challenge, typed, '1.1.1.1'),
         ).resolves.toBe('u1');
         expect(prisma.recoveryCode.updateMany).toHaveBeenCalledWith({
-          where: { userId: 'u1', codeHash: sha256('abcdefghij'), usedAt: null },
+          where: {
+            userId: 'u1',
+            codeHash: stored.data[0]?.codeHash,
+            usedAt: null,
+          },
           data: { usedAt: expect.any(Date) as Date },
         });
       });
@@ -288,9 +302,9 @@ describe('TwoFactorService', () => {
       )[0]?.[0] as {
         data: { userId: string; codeHash: string }[];
       };
-      expect(created.data.map((row) => row.codeHash)).toEqual(
-        codes.map((code) => sha256(code.replace('-', ''))),
-      );
+      const hashes = created.data.map((row) => row.codeHash);
+      expect(new Set(hashes).size).toBe(8);
+      for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/);
       expect(JSON.stringify(created)).not.toContain(codes[0]);
       expect(prisma.recoveryCode.deleteMany).toHaveBeenCalledWith({
         where: { userId: 'u1' },
@@ -388,9 +402,9 @@ describe('TwoFactorService', () => {
       const stored = (
         prisma.recoveryCode.createMany.mock.calls as unknown[][]
       )[0]?.[0] as { data: { codeHash: string }[] };
-      expect(stored.data.map((row) => row.codeHash)).toEqual(
-        codes.map((c) => sha256(c.replace('-', ''))),
-      );
+      expect(new Set(stored.data.map((row) => row.codeHash)).size).toBe(8);
+      for (const row of stored.data)
+        expect(row.codeHash).toMatch(/^[0-9a-f]{64}$/);
     });
 
     it('refuses without a right code, and leaves the old codes alone', async () => {

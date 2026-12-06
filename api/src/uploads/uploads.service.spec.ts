@@ -3,7 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UploadsService } from './uploads.service';
+import { UploadsService, uploadDirectory } from './uploads.service';
 
 describe('UploadsService (FR-6.2, FR-6.3)', () => {
   let dir: string;
@@ -76,5 +76,46 @@ describe('UploadsService (FR-6.2, FR-6.3)', () => {
     expect(UploadsService.contentTypeFor('x.webp')).toBe('image/webp');
     expect(UploadsService.contentTypeFor('x.jpg')).toBe('image/jpeg');
     expect(UploadsService.urlFor(NAME)).toBe(`/api/uploads/${NAME}`);
+  });
+
+  describe('pathFor refuses anything that is not a name this service made', () => {
+    it.each([
+      '../../etc/passwd',
+      'short.png',
+      'A'.repeat(32) + '.png',
+      'a'.repeat(32) + '.gif',
+      'a'.repeat(32),
+      '',
+    ])('%p → 404, without touching the disk', (name) => {
+      expect(() => service.pathFor(name)).toThrow(NotFoundException);
+    });
+
+    it('drops any directory part, so a traversal prefix cannot leave the folder', () => {
+      writeFileSync(join(dir, NAME), 'x');
+
+      expect(service.pathFor('../../' + NAME)).toBe(
+        join(service.directory, NAME),
+      );
+    });
+  });
+
+  describe('uploadDirectory', () => {
+    const before = process.env.UPLOAD_DIR;
+    afterEach(() => {
+      if (before === undefined) delete process.env.UPLOAD_DIR;
+      else process.env.UPLOAD_DIR = before;
+    });
+
+    it('is UPLOAD_DIR when it is set, as an absolute path', () => {
+      process.env.UPLOAD_DIR = dir;
+
+      expect(uploadDirectory()).toBe(dir);
+    });
+
+    it('falls back to ./uploads under the working directory', () => {
+      delete process.env.UPLOAD_DIR;
+
+      expect(uploadDirectory()).toBe(join(process.cwd(), 'uploads'));
+    });
   });
 });

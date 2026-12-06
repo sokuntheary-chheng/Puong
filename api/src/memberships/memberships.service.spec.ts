@@ -7,7 +7,12 @@ import {
 import type { ConfigService } from '@nestjs/config';
 import type { AccessService } from '../auth/access.service';
 import type { MailService } from '../mail/mail.service';
-import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
+import {
+  asPrisma,
+  createPrismaMock,
+  missingRecordError,
+  uniqueViolationError,
+} from '../testing/prisma-mock';
 import { MembershipsService } from './memberships.service';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -299,5 +304,139 @@ describe('MembershipsService (FR-3)', () => {
     await expect(service.forUser('t1', 'u9')).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  describe('one membership per user per tree', () => {
+    it('inviting somebody who is already a member is the unique violation, passed on untouched for a 409', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'u2' });
+      const violation = uniqueViolationError();
+      prisma.membership.create.mockRejectedValue(violation);
+
+      await expect(
+        service.create('t1', { email: 'aunt@example.com', role: 'VIEWER' }),
+      ).rejects.toBe(violation);
+      await flush();
+      expect(mail.send).not.toHaveBeenCalled();
+    });
+
+    it('is looked up by the (tree, user) pair, which is what the unique index is on', async () => {
+      prisma.membership.findUnique.mockResolvedValue(aMembership());
+
+      await service.forUser('t1', 'u2');
+
+      expect(prisma.membership.findUnique).toHaveBeenCalledWith({
+        where: { treeId_userId: { treeId: 't1', userId: 'u2' } },
+      });
+    });
+  });
+
+  describe('list and lookup', () => {
+    it('list returns the tree’s memberships ordered by role then account', async () => {
+      const rows = [aMembership({ role: 'OWNER' }), aMembership({ id: 'm2' })];
+      prisma.membership.findMany.mockResolvedValue(rows);
+
+      await expect(service.list('t1')).resolves.toBe(rows);
+      expect(prisma.membership.findMany).toHaveBeenCalledWith({
+        where: { treeId: 't1' },
+        orderBy: [{ role: 'asc' }, { userId: 'asc' }],
+      });
+    });
+
+    it('list → 404 for a tree that does not exist', async () => {
+      prisma.tree.findUnique.mockResolvedValue(null);
+
+      await expect(service.list('nope')).rejects.toThrow(NotFoundException);
+      expect(prisma.membership.findMany).not.toHaveBeenCalled();
+    });
+
+    it('forUser returns the membership when there is one', async () => {
+      const row = aMembership();
+      prisma.membership.findUnique.mockResolvedValue(row);
+
+      await expect(service.forUser('t1', 'u2')).resolves.toBe(row);
+    });
+  });
+
+  describe('naming the invitee by id', () => {
+    it('accepts a user id that exists', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'u2' });
+      prisma.membership.create.mockResolvedValue(aMembership());
+
+      await service.create('t1', { userId: ' u2 ', role: 'VIEWER' });
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'u2' },
+        select: { id: true },
+      });
+      const data = (
+        prisma.membership.create.mock.calls[0] as [{ data: { userId: string } }]
+      )[0].data;
+      expect(data.userId).toBe('u2');
+    });
+
+    it('→ 404 for a user id that has no account', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create('t1', { userId: 'ghost', role: 'VIEWER' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.membership.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a row that vanishes between the check and the write', () => {
+    const selfAccepting = () =>
+      prisma.membership.findUnique.mockResolvedValue(
+        aMembership({
+          status: 'INVITED',
+          invitedAt: new Date(Date.now() - DAY),
+          acceptedAt: null,
+        }),
+      );
+
+    it('update → 404, not a 500', async () => {
+      selfAccepting();
+      prisma.membership.update.mockRejectedValue(missingRecordError());
+
+      await expect(
+        service.update('m1', { status: 'ACTIVE' }, 'u2'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('update lets any other database error through unchanged', async () => {
+      selfAccepting();
+      const outage = new Error('connection lost');
+      prisma.membership.update.mockRejectedValue(outage);
+
+      await expect(
+        service.update('m1', { status: 'ACTIVE' }, 'u2'),
+      ).rejects.toBe(outage);
+    });
+
+    it('remove → 404, not a 500', async () => {
+      prisma.membership.findUnique.mockResolvedValue(aMembership());
+      prisma.membership.delete.mockRejectedValue(missingRecordError());
+
+      await expect(service.remove('m1', 'u2')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('remove lets any other database error through unchanged', async () => {
+      prisma.membership.findUnique.mockResolvedValue(aMembership());
+      const outage = new Error('connection lost');
+      prisma.membership.delete.mockRejectedValue(outage);
+
+      await expect(service.remove('m1', 'u2')).rejects.toBe(outage);
+    });
+
+    it('remove → 404 for a membership that never existed', async () => {
+      prisma.membership.findUnique.mockResolvedValue(null);
+
+      await expect(service.remove('m9', 'u2')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.membership.delete).not.toHaveBeenCalled();
+    });
   });
 });

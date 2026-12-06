@@ -159,8 +159,8 @@ E2E_BASE_URL=http://localhost:8080 E2E_API_URL=http://localhost:3000 npm test --
 ```
 
 Result at the `m5` tag: **10 stories passed, 1 skipped** (story 8, cut from the MVP —
-see `PROPOSAL.md` "MVP scope"), 28 screenshots. Since then: 245 API unit tests (every
-service covered, the shared fake database is `api/src/testing/prisma-mock.ts`), 91 API end-to-end tests and 71 web unit/component tests.
+see `PROPOSAL.md` "MVP scope"), 28 screenshots. Since then: 291 API unit tests (every
+service covered, the shared fake database is `api/src/testing/prisma-mock.ts`), 97 API end-to-end tests and 130 web unit/component tests.
 
 ### Accounts, email, languages, backups
 

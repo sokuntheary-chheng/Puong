@@ -115,4 +115,66 @@ describe('PeopleService (FR-4)', () => {
       NotFoundException,
     );
   });
+
+  describe('the happy paths and the lost races', () => {
+    it('list returns the whole tree oldest first', async () => {
+      const rows = [aPerson(), aPerson({ id: 'p2' })];
+      prisma.person.findMany.mockResolvedValue(rows);
+
+      await expect(service.list('t1')).resolves.toBe(rows);
+      expect(prisma.person.findMany).toHaveBeenCalledWith({
+        where: { treeId: 't1' },
+        orderBy: { createdAt: 'asc' },
+      });
+    });
+
+    it('create lets any error other than a vanished tree through', async () => {
+      const outage = new Error('connection lost');
+      prisma.person.create.mockRejectedValue(outage);
+
+      await expect(
+        service.create('t1', { fullName: 'Sokha' }, 'u1'),
+      ).rejects.toBe(outage);
+    });
+
+    it('update → 404 when the person is deleted between the check and the write', async () => {
+      prisma.person.findFirst.mockResolvedValue(aPerson());
+      prisma.person.update.mockRejectedValue(missingRecordError());
+
+      await expect(
+        service.update('t1', 'p1', { fullName: 'New' }, 'u1', 'OWNER'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('update lets any other error through unchanged', async () => {
+      prisma.person.findFirst.mockResolvedValue(aPerson());
+      const outage = new Error('connection lost');
+      prisma.person.update.mockRejectedValue(outage);
+
+      await expect(
+        service.update('t1', 'p1', { fullName: 'New' }, 'u1', 'OWNER'),
+      ).rejects.toBe(outage);
+    });
+
+    it('remove deletes by id once the ownership check has passed', async () => {
+      prisma.person.findFirst.mockResolvedValue(aPerson());
+      prisma.person.delete.mockResolvedValue(aPerson());
+
+      await service.remove('t1', 'p1', 'u1', 'OWNER');
+
+      expect(prisma.person.delete).toHaveBeenCalledWith({
+        where: { id: 'p1' },
+      });
+    });
+
+    it('remove lets any other error through unchanged', async () => {
+      prisma.person.findFirst.mockResolvedValue(aPerson());
+      const outage = new Error('connection lost');
+      prisma.person.delete.mockRejectedValue(outage);
+
+      await expect(service.remove('t1', 'p1', 'u1', 'OWNER')).rejects.toBe(
+        outage,
+      );
+    });
+  });
 });

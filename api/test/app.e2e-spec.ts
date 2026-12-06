@@ -7,6 +7,7 @@ import { AppModule } from './../src/app.module';
 import { ApiExceptionFilter } from './../src/common/api-exception.filter';
 import { codeForStep, stepAt } from './../src/auth/totp';
 import { MailService } from './../src/mail/mail.service';
+import { PrismaService } from './../src/prisma/prisma.service';
 import type { ErrorBody } from './../src/common/api-exception.filter';
 
 /**
@@ -1922,5 +1923,161 @@ describe('Account security (e2e)', () => {
         .set('Cookie', ownerCookie)
         .expect(204);
     });
+  });
+});
+
+describe('One membership per user per tree (e2e)', () => {
+  let app: INestApplication;
+  let server: App;
+  let prisma: PrismaService;
+  let owner = '';
+  let treeId = '';
+  let viewerId = '';
+
+  const cookieOf = (response: { headers: Record<string, unknown> }): string => {
+    const raw = response.headers['set-cookie'] as string[] | string | undefined;
+    const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+    return list.map((entry) => entry.split(';')[0]).join('; ');
+  };
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(MailService)
+      .useValue({
+        delivers: true,
+        send: (): Promise<boolean> => Promise.resolve(true),
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+        forbidUnknownValues: true,
+      }),
+    );
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    server = app.getHttpServer() as App;
+    prisma = app.get(PrismaService);
+
+    const login = await request(server)
+      .post('/api/auth/login')
+      .send({ email: 'owner@puong.dev', password: 'Passw0rd!' })
+      .expect(200);
+    owner = cookieOf(login);
+
+    const tree = await request(server)
+      .post('/api/trees')
+      .set('Cookie', owner)
+      .send({ name: 'Uniqueness Tree' })
+      .expect(201);
+    treeId = json<{ id: string }>(tree).id;
+
+    viewerId = (
+      await prisma.user.findUniqueOrThrow({
+        where: { email: 'viewer@puong.dev' },
+        select: { id: true },
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await request(server)
+      .delete(`/api/trees/${treeId}`)
+      .set('Cookie', owner)
+      .expect(204);
+    await app.close();
+  });
+
+  const members = async (): Promise<Array<{ userId: string }>> =>
+    json<Array<{ userId: string }>>(
+      await request(server)
+        .get(`/api/trees/${treeId}/members`)
+        .set('Cookie', owner)
+        .expect(200),
+    );
+
+  it('API: the first invitation is accepted', async () => {
+    await request(server)
+      .post(`/api/trees/${treeId}/members`)
+      .set('Cookie', owner)
+      .send({ email: 'viewer@puong.dev', role: 'VIEWER' })
+      .expect(201);
+  });
+
+  it('API: inviting the same person to the same tree again is a 409, in the standard error shape', async () => {
+    const response = await request(server)
+      .post(`/api/trees/${treeId}/members`)
+      .set('Cookie', owner)
+      .send({ email: 'viewer@puong.dev', role: 'CONTRIBUTOR' });
+
+    expect(response.status).toBe(409);
+    expect(json<ErrorBody>(response)).toMatchObject({
+      statusCode: 409,
+      error: 'Conflict',
+    });
+  });
+
+  it('API: the refused second invitation did not change or duplicate anything', async () => {
+    const rows = (await members()).filter((m) => m.userId === viewerId);
+
+    expect(rows).toHaveLength(1);
+    expect(
+      (
+        await prisma.membership.findMany({
+          where: { treeId, userId: viewerId },
+        })
+      ).map((m) => m.role),
+    ).toEqual(['VIEWER']);
+  });
+
+  it('API: naming the same person by id instead of email is refused the same way', async () => {
+    await request(server)
+      .post(`/api/trees/${treeId}/members`)
+      .set('Cookie', owner)
+      .send({ userId: viewerId, role: 'VIEWER' })
+      .expect(409);
+  });
+
+  it('database: a second row for the same (tree, user) is refused by the unique index itself, with no API in the way', async () => {
+    const error = await prisma.membership
+      .create({
+        data: { treeId, userId: viewerId, role: 'VIEWER', status: 'ACTIVE' },
+      })
+      .catch(
+        (e: unknown) => e as { code?: string; meta?: { target?: unknown } },
+      );
+
+    expect((error as { code?: string }).code).toBe('P2002');
+    expect(JSON.stringify((error as { meta?: unknown }).meta)).toContain(
+      'treeId',
+    );
+  });
+
+  it('database: the same person in another tree is fine — the pair is unique, not the person', async () => {
+    const other = await request(server)
+      .post('/api/trees')
+      .set('Cookie', owner)
+      .send({ name: 'Second Uniqueness Tree' })
+      .expect(201);
+    const otherId = json<{ id: string }>(other).id;
+
+    await request(server)
+      .post(`/api/trees/${otherId}/members`)
+      .set('Cookie', owner)
+      .send({ email: 'viewer@puong.dev', role: 'VIEWER' })
+      .expect(201);
+
+    await request(server)
+      .delete(`/api/trees/${otherId}`)
+      .set('Cookie', owner)
+      .expect(204);
   });
 });
