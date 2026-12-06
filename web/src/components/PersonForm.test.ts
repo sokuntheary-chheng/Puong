@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '../i18n';
 import PersonForm from './PersonForm.vue';
 
 vi.mock('../services/api', async (importOriginal) => {
@@ -21,6 +22,7 @@ const mountForm = (person: Person | null = null) =>
   mount(PersonForm, {
     props: { treeId: 't1', person },
     attachTo: document.body,
+    global: { plugins: [i18n] },
   });
 
 describe('PersonForm', () => {

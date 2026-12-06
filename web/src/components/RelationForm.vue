@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ApiError } from '../services/api';
 import { useTreeStore } from '../stores/tree';
 import type { RelationType } from '../types';
@@ -30,16 +31,15 @@ const emit = defineEmits<{
 }>();
 
 const store = useTreeStore();
+const { t } = useI18n();
 
 const RELATION_TYPES: RelationType[] = ['PARENT', 'SPOUSE', 'SIBLING', 'FRIEND'];
 
 /** How each type reads in a sentence, and which end is which. */
-const WORDING: Record<RelationType, { from: string; to: string }> = {
-  PARENT: { from: 'Parent', to: 'Child' },
-  SPOUSE: { from: 'First spouse', to: 'Second spouse' },
-  SIBLING: { from: 'Sibling', to: 'Sibling' },
-  FRIEND: { from: 'Friend', to: 'Friend' },
-};
+const wording = computed(() => ({
+  from: t(`relation.from.${type.value}`),
+  to: t(`relation.to.${type.value}`),
+}));
 
 const source = ref(props.personId);
 const type = ref<RelationType>('PARENT');
@@ -76,7 +76,7 @@ async function onSubmit(): Promise<void> {
   error.value = null;
 
   if (target.value === '') {
-    error.value = 'Choose the person to link to.';
+    error.value = t('relation.pick');
     return;
   }
 
@@ -96,7 +96,7 @@ async function onSubmit(): Promise<void> {
     error.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That link could not be created. Please try again.';
+        : t('relation.failed');
   } finally {
     saving.value = false;
   }
@@ -112,7 +112,7 @@ async function onUnlink(relationId: string): Promise<void> {
     error.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That link could not be removed. Please try again.';
+        : t('relation.removeFailed');
   } finally {
     saving.value = false;
   }
@@ -127,12 +127,12 @@ async function onUnlink(relationId: string): Promise<void> {
       @submit.prevent="onSubmit"
     >
       <h2 class="rform__title">
-        Link a relative
+        {{ t('relation.title') }}
       </h2>
 
       <div class="rform__row">
         <span class="rform__field">
-          <label for="rel-source">Person</label>
+          <label for="rel-source">{{ t('relation.person') }}</label>
           <select
             id="rel-source"
             v-model="source"
@@ -149,7 +149,7 @@ async function onUnlink(relationId: string): Promise<void> {
         </span>
 
         <span class="rform__field">
-          <label for="rel-type">Link</label>
+          <label for="rel-type">{{ t('relation.link') }}</label>
           <select
             id="rel-type"
             v-model="type"
@@ -160,20 +160,20 @@ async function onUnlink(relationId: string): Promise<void> {
               :key="option"
               :value="option"
             >
-              {{ option.toLowerCase() }}
+              {{ t(`relation.type.${option}`) }}
             </option>
           </select>
         </span>
 
         <span class="rform__field">
-          <label for="rel-target">{{ WORDING[type].to }}</label>
+          <label for="rel-target">{{ wording.to }}</label>
           <select
             id="rel-target"
             v-model="target"
             name="toId"
           >
             <option value="">
-              choose a person…
+              {{ t('relation.choose') }}
             </option>
             <option
               v-for="person in others"
@@ -187,9 +187,7 @@ async function onUnlink(relationId: string): Promise<void> {
       </div>
 
       <p class="rform__hint">
-        {{ WORDING[type].from }} → {{ WORDING[type].to }}. Two people of this
-        tree, never the same person twice — and a parent link may not close
-        the family into a loop.
+        {{ wording.from }} → {{ wording.to }}. {{ t('relation.hint') }}
       </p>
 
       <p
@@ -205,7 +203,7 @@ async function onUnlink(relationId: string): Promise<void> {
           type="submit"
           :disabled="saving"
         >
-          {{ saving ? 'Saving…' : 'Add link' }}
+          {{ saving ? t('common.saving') : t('relation.save') }}
         </button>
         <button
           type="button"
@@ -213,7 +211,7 @@ async function onUnlink(relationId: string): Promise<void> {
           :disabled="saving"
           @click="emit('close')"
         >
-          Close
+          {{ t('relation.close') }}
         </button>
       </div>
     </form>
@@ -227,7 +225,7 @@ async function onUnlink(relationId: string): Promise<void> {
         id="links-title"
         class="links__title"
       >
-        Links recorded
+        {{ t('relation.recorded') }}
       </h2>
 
       <ul class="links__list">
@@ -238,17 +236,17 @@ async function onUnlink(relationId: string): Promise<void> {
         >
           <span class="links__text">
             {{ nameOf(relation.fromId) }}
-            <strong>{{ relation.type.toLowerCase() }}</strong>
+            <strong>{{ t(`relation.type.${relation.type}`) }}</strong>
             {{ nameOf(relation.toId) }}
           </span>
           <button
             type="button"
             class="links__remove"
             :disabled="saving"
-            :aria-label="`Remove the link between ${nameOf(relation.fromId)} and ${nameOf(relation.toId)}`"
+            :aria-label="t('relation.removeLabel', { from: nameOf(relation.fromId), to: nameOf(relation.toId) })"
             @click="onUnlink(relation.id)"
           >
-            Remove
+            {{ t('relation.remove') }}
           </button>
         </li>
       </ul>

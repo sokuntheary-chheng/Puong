@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useToast } from '../composables/useToast';
 import { ApiError, inviteMember } from '../services/api';
 import type { Role } from '../types';
 
@@ -16,6 +18,9 @@ import type { Role } from '../types';
  * The two roles the specification offers are the two that can be invited:
  * an OWNER is not invited, they are *made*, which is story 10's business.
  */
+const toast = useToast();
+const { t } = useI18n();
+
 const props = defineProps<{
   treeId: string;
 }>();
@@ -37,7 +42,7 @@ async function onSubmit(): Promise<void> {
 
   const address = email.value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-    error.value = 'Enter the address the relative uses to sign in.';
+    error.value = t('invite.badEmail');
     return;
   }
 
@@ -45,13 +50,18 @@ async function onSubmit(): Promise<void> {
   try {
     await inviteMember(props.treeId, { email: address, role: role.value });
     done.value = true;
+    toast.show(
+      'celebrate',
+      t('toast.invited.title'),
+      t('toast.invited.text'),
+    );
     email.value = '';
     emit('invited');
   } catch (reason) {
     error.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That invitation could not be sent. Please try again.';
+        : t('invite.failed');
   } finally {
     saving.value = false;
   }
@@ -65,12 +75,12 @@ async function onSubmit(): Promise<void> {
     @submit.prevent="onSubmit"
   >
     <h2 class="invite__title">
-      Invite a relative
+      {{ t('invite.title') }}
     </h2>
 
     <div class="invite__row">
       <span class="invite__field">
-        <label for="invite-email">Email address</label>
+        <label for="invite-email">{{ t('invite.email') }}</label>
         <input
           id="invite-email"
           v-model="email"
@@ -83,17 +93,17 @@ async function onSubmit(): Promise<void> {
       </span>
 
       <span class="invite__field invite__field--role">
-        <label for="invite-role">Role</label>
+        <label for="invite-role">{{ t('invite.role') }}</label>
         <select
           id="invite-role"
           v-model="role"
           name="role"
         >
           <option value="VIEWER">
-            viewer — read only
+            {{ t('invite.viewer') }}
           </option>
           <option value="CONTRIBUTOR">
-            contributor — can add
+            {{ t('invite.contributor') }}
           </option>
         </select>
       </span>
@@ -103,14 +113,12 @@ async function onSubmit(): Promise<void> {
         class="invite__send"
         :disabled="saving"
       >
-        {{ saving ? 'Sending…' : 'Send invitation' }}
+        {{ saving ? t('invite.sending') : t('invite.send') }}
       </button>
     </div>
 
     <p class="invite__hint">
-      They must already have an account. The invitation expires
-      seven days after it is sent, and the tree joins their list
-      only when they accept.
+      {{ t('invite.hint') }}
     </p>
 
     <p
@@ -126,7 +134,7 @@ async function onSubmit(): Promise<void> {
       class="invite__done"
       role="status"
     >
-      Invitation sent — waiting for them to accept.
+      {{ t('invite.done') }}
     </p>
   </form>
 </template>

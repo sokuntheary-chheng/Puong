@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { Person, Relation } from '../types';
 
 /**
@@ -24,6 +25,8 @@ import type { Person, Relation } from '../types';
  * Zoom, pan and the selected person are all *ways of looking at one tree*,
  * not facts about it: this state dies with the component (m1-explain.md).
  */
+const { t } = useI18n();
+
 const props = defineProps<{
   /** Oldest generation first — from `useTreeStore().generations`. */
   generations: Array<{ generation: number; people: Person[] }>;
@@ -513,7 +516,7 @@ function initials(fullName: string): string {
   <div
     ref="viewport"
     class="viewport"
-    aria-label="Family tree canvas"
+    :aria-label="t('tree.canvas')"
     @pointerdown="startPan"
   >
     <div
@@ -549,7 +552,7 @@ function initials(fullName: string): string {
             class="column__title"
             :style="{ top: `${band.labelY}px` }"
           >
-            Generation {{ band.generation + 1 }}
+            {{ t('tree.generation', { n: band.generation + 1 }) }}
           </h2>
 
           <button
@@ -583,19 +586,19 @@ function initials(fullName: string): string {
               v-if="ancestorSet.has(node.person.id)"
               class="card__path"
             >
-              ancestor
+              {{ t('tree.ancestor') }}
             </span>
             <span
               v-else-if="descendantSet.has(node.person.id)"
               class="card__path"
             >
-              descendant
+              {{ t('tree.descendant') }}
             </span>
             <span
               v-if="!linkedIds.has(node.person.id)"
               class="card__flag"
             >
-              not linked yet
+              {{ t('tree.notLinked') }}
             </span>
           </button>
         </template>
@@ -683,6 +686,7 @@ function initials(fullName: string): string {
 /* ---- a person card --------------------------------------------------- */
 
 .card {
+  animation: card-in 0.4s ease-out both;
   position: absolute;
   display: grid;
   justify-items: center;
@@ -783,5 +787,18 @@ function initials(fullName: string): string {
   font-size: 0.68rem;
   font-style: italic;
   color: var(--danger);
+}
+
+/* New people ease in rather than snapping into place. `scale` is its own
+   property, so it never fights the transform that positions the card. */
+@keyframes card-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
 }
 </style>

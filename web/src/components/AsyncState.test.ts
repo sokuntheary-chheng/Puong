@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import type { AsyncState } from '../stores/asyncState';
+import { i18n } from '../i18n';
 import AsyncStateView from './AsyncState.vue';
 
 const state = (over: Partial<AsyncState<unknown>>): AsyncState<unknown> => ({
@@ -14,6 +15,7 @@ const mountWith = (s: AsyncState<unknown>, empty = false) =>
   mount(AsyncStateView, {
     props: { state: s, empty },
     slots: { default: '<p>the content</p>' },
+    global: { plugins: [i18n] },
   });
 
 describe('AsyncState', () => {

@@ -160,8 +160,14 @@ async function request<T>(
 
   if (!response.ok) throw await toApiError(response);
 
+  /* 204 has no body by definition; the 202 that `forgot-password` answers
+     has none either, and so would any other success that says nothing.
+     Reading the text first, rather than calling `.json()` and failing on an
+     empty body, keeps "worked, nothing to say" from looking like an error. */
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const text = await response.text();
+  if (text === '') return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -194,6 +200,8 @@ export interface Credentials {
 
 export interface NewAccount extends Credentials {
   displayName: string;
+  /** The language the emails should be in. */
+  locale?: 'en' | 'km';
 }
 
 /**
@@ -208,15 +216,135 @@ export function register(account: NewAccount): Promise<User> {
   }).then((result) => result.user);
 }
 
-export function login(credentials: Credentials): Promise<User> {
-  return request<{ user: User }>('POST', '/auth/login', {
+/**
+ * What a correct password earns an account with two-step login on: not a
+ * session, but a short-lived challenge to answer with a code.
+ */
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+  challenge: string;
+}
+
+export function login(credentials: Credentials): Promise<User | TwoFactorChallenge> {
+  return request<{ user: User } | TwoFactorChallenge>('POST', '/auth/login', {
     endpoint: 'auth.login',
     body: credentials,
+  }).then((result) => ('twoFactorRequired' in result ? result : result.user));
+}
+
+/** The second step: the challenge from `login` and a code (or recovery code). */
+export function verifyTwoFactor(challenge: string, code: string): Promise<User> {
+  return request<{ user: User }>('POST', '/auth/2fa/verify', {
+    endpoint: 'auth.verifyTwoFactor',
+    body: { challenge, code },
   }).then((result) => result.user);
+}
+
+/* ---- the signed-in member's own security ----------------------------- */
+
+/** Changes the password; the server keeps this browser signed in. */
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  return request<void>('POST', '/auth/change-password', {
+    endpoint: 'auth.changePassword',
+    body: { currentPassword, newPassword },
+  });
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauthUri: string;
+}
+
+export function setupTwoFactor(): Promise<TwoFactorSetup> {
+  return request<TwoFactorSetup>('POST', '/auth/2fa/setup', {
+    endpoint: 'auth.setupTwoFactor',
+  });
+}
+
+/** The first correct code turns it on and returns the recovery codes — once. */
+export function enableTwoFactor(code: string): Promise<string[]> {
+  return request<{ recoveryCodes: string[] }>('POST', '/auth/2fa/enable', {
+    endpoint: 'auth.enableTwoFactor',
+    body: { code },
+  }).then((result) => result.recoveryCodes);
+}
+
+export function disableTwoFactor(password: string, code: string): Promise<void> {
+  return request<void>('POST', '/auth/2fa/disable', {
+    endpoint: 'auth.disableTwoFactor',
+    body: { password, code },
+  });
+}
+
+/** New recovery codes, replacing the old; needs the password and a code. */
+export function regenerateRecoveryCodes(
+  password: string,
+  code: string,
+): Promise<string[]> {
+  return request<{ recoveryCodes: string[] }>('POST', '/auth/2fa/recovery-codes', {
+    endpoint: 'auth.regenerateRecoveryCodes',
+    body: { password, code },
+  }).then((result) => result.recoveryCodes);
+}
+
+/** Remembers the language, so the emails come in it. */
+export function saveLocale(locale: 'en' | 'km'): Promise<void> {
+  return request<void>('POST', '/auth/locale', {
+    endpoint: 'auth.saveLocale',
+    body: { locale },
+  });
+}
+
+/** Deletes the account for good. A 409 means a tree is still owned. */
+export function deleteAccount(password: string, code?: string): Promise<void> {
+  return request<void>('POST', '/auth/delete-account', {
+    endpoint: 'auth.deleteAccount',
+    body: code === undefined || code === '' ? { password } : { password, code },
+  });
 }
 
 export function logout(): Promise<void> {
   return request<void>('POST', '/auth/logout', { endpoint: 'auth.logout' });
+}
+
+/* ---- email verification and forgotten passwords ---------------------- */
+
+/** Spends the token from the emailed confirmation link. */
+export function verifyEmail(token: string): Promise<void> {
+  return request<void>('POST', '/auth/verify-email', {
+    endpoint: 'auth.verifyEmail',
+    body: { token },
+  });
+}
+
+/** "Send it again", for the signed-in member whose address is unconfirmed. */
+export function resendVerification(): Promise<void> {
+  return request<void>('POST', '/auth/verify-email/resend', {
+    endpoint: 'auth.resendVerification',
+  });
+}
+
+/**
+ * Asks for a reset email. The server answers the same way whether or not the
+ * address has an account, so this resolves either way — and the screen must
+ * not claim more than "if there is an account, a link is on its way".
+ */
+export function forgotPassword(email: string): Promise<void> {
+  return request<void>('POST', '/auth/forgot-password', {
+    endpoint: 'auth.forgotPassword',
+    body: { email },
+  });
+}
+
+/** Sets a new password from the emailed link. Does not sign anybody in. */
+export function resetPassword(token: string, password: string): Promise<void> {
+  return request<void>('POST', '/auth/reset-password', {
+    endpoint: 'auth.resetPassword',
+    body: { token, password },
+  });
 }
 
 /** Who the cookie says we are, re-read from the database. 401 when nobody. */

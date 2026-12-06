@@ -287,3 +287,27 @@ fixed above — the rows below are what actually remains.
   and is not derived from anything the client sends.
 - **CORS misconfiguration** — one origin from the environment,
   `credentials: true`, never `origin: true`.
+
+## Accounts: email links, passwords and two-step login
+
+| Concern | What is done | Where |
+|---|---|---|
+| Emailed links (verify, reset) | 32 random bytes; only the SHA-256 is stored; single use (atomic conditional update); reset 1 h, verify 24 h; a new request replaces the old link; every failure is the same 400 | `account-tokens.service.ts` |
+| Finding out who has an account | `forgot-password` answers 202 for everyone and does its work un-awaited, so neither the body nor the timing differs | `auth.service.ts` |
+| A stolen session changing the password | the current password is required; a wrong one counts against the login rate limit; other sessions are revoked; an alert email goes to the address on file | `auth.service.ts` |
+| Wrong current password signing the page out | it is a 400, never a 401 (the browser app treats 401 as "session gone") | `auth.service.ts` |
+| Password alone being enough when two-step is on | login returns a *challenge* signed with a different key from the cookie; it cannot be used as a session | `two-factor.service.ts` |
+| Replaying an overheard code | the step of the last accepted code is stored; the update is conditional, so simultaneous submissions cannot both win | `two-factor.service.ts` |
+| A stolen database | two-step seeds are AES-256-GCM encrypted; recovery codes and link tokens are hashes | `secret-box.ts` |
+| Turning two-step off from a stolen session | needs the password **and** a code | `two-factor.service.ts` |
+| Recovery codes running out, or being copied | new ones replace the old set at once, and need the password **and** a code | `two-factor.service.ts` |
+| Somebody else signing in unnoticed | a new browser-and-system sends an email with a reset link; only a coarse label is stored, never an address | `devices.service.ts` |
+| Deleting an account from a stolen session | needs the password (and a code); refused while the member owns a tree; private memories go, shared ones move to the tree owner | `account.service.ts` |
+| Reset links in logs | console mail mode is opt-in in production; with no SMTP and no opt-in nothing is sent or printed | `mail.service.ts` |
+
+Known limits: there is no account lockout beyond the per-address rate limit; the new-device
+alert recognises a browser-and-system, not a person, so a second profile of the same browser is
+not "new"; deleting an account leaves the *files* of its deleted private memories on disk (the
+rows are gone, so nothing points at them — an uploads clean-up job would remove them); and
+there is no administrator screen, so a member who loses both their password and their codes has
+to be reset by whoever runs the database.

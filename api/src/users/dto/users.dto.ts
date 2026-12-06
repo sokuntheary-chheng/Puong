@@ -1,7 +1,9 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
 import {
   IsEmail,
+  IsIn,
   IsNotEmpty,
+  IsOptional,
   IsString,
   MaxLength,
   MinLength,
@@ -43,6 +45,15 @@ export class CreateUserDto {
   /** bcrypt truncates at 72 bytes; a longer limit would be a lie. */
   @MaxLength(72)
   password: string;
+
+  @ApiProperty({
+    required: false,
+    enum: ['en', 'km'],
+    description: 'The language of the emails. English if left out.',
+  })
+  @IsOptional()
+  @IsIn(['en', 'km'])
+  locale?: 'en' | 'km';
 }
 
 export class UpdateUserDto extends PartialType(CreateUserDto) {}
@@ -60,4 +71,31 @@ export class UserDto {
 
   @ApiProperty({ example: '2026-09-01T08:00:00.000Z' })
   createdAt: Date;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2026-09-01T09:30:00.000Z',
+    description:
+      'When the address was confirmed through the emailed link, or null if it has not been yet.',
+  })
+  emailVerifiedAt: Date | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When two-step login was switched on, or null if it is off. The secret itself is never returned.',
+  })
+  totpEnabledAt: Date | null;
+
+  @ApiProperty({
+    enum: ['en', 'km'],
+    example: 'en',
+    description:
+      'The language this member reads: the interface and the emails.',
+  })
+  locale: string;
 }

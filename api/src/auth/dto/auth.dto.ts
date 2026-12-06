@@ -1,5 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { UserDto } from '../../users/dto/users.dto';
 
 /**
@@ -30,6 +37,123 @@ export class LoginDto {
   password: string;
 }
 
+/** The token from a verification or reset link. Opaque, 43 characters in practice. */
+const TOKEN_EXAMPLE = 'k3J0xv9n2m5Qe8bRzT1uYwA4sD7fGhL6pCqVoXiNjMc';
+
+export class ChangePasswordDto {
+  @ApiProperty({ writeOnly: true, minLength: 8, maxLength: 72 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  currentPassword: string;
+
+  @ApiProperty({ writeOnly: true, minLength: 8, maxLength: 72 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  newPassword: string;
+}
+
+/** What a correct password answers with when two-step login is on. */
+export class TwoFactorRequiredDto {
+  @ApiProperty({ example: true })
+  twoFactorRequired: true;
+
+  @ApiProperty({
+    description:
+      'A five-minute token that proves the password was right — and nothing else. It is not a session: send it back with the code to `/auth/2fa/verify`.',
+  })
+  challenge: string;
+}
+
+export class TwoFactorVerifyDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(20)
+  @MaxLength(2000)
+  challenge: string;
+
+  @ApiProperty({
+    example: '123456',
+    description: 'The six-digit code, or one of the one-time recovery codes.',
+  })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(20)
+  code: string;
+}
+
+export class TwoFactorEnableDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(10)
+  code: string;
+}
+
+export class TwoFactorDisableDto {
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(72)
+  password: string;
+
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(20)
+  code: string;
+}
+
+export class TwoFactorSetupDto {
+  @ApiProperty({ description: 'The seed, for typing into an app by hand.' })
+  secret: string;
+
+  @ApiProperty({ description: 'The `otpauth://` address a QR code encodes.' })
+  otpauthUri: string;
+}
+
+export class RecoveryCodesDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Shown once. Each works once. Only their hashes are stored.',
+  })
+  recoveryCodes: string[];
+}
+
+export class VerifyEmailDto {
+  @ApiProperty({ example: TOKEN_EXAMPLE })
+  @IsString()
+  @MinLength(20)
+  @MaxLength(200)
+  token: string;
+}
+
+export class ForgotPasswordDto {
+  @ApiProperty({ example: 'owner@puong.dev' })
+  @IsEmail()
+  email: string;
+}
+
+export class ResetPasswordDto {
+  @ApiProperty({ example: TOKEN_EXAMPLE })
+  @IsString()
+  @MinLength(20)
+  @MaxLength(200)
+  token: string;
+
+  @ApiProperty({
+    writeOnly: true,
+    minLength: 8,
+    maxLength: 72,
+    description: 'The new password. Plain text in the request only.',
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  password: string;
+}
+
 /**
  * What login and registration answer with: the account, and nothing else.
  *
@@ -41,4 +165,45 @@ export class LoginDto {
 export class SessionDto {
   @ApiProperty({ type: UserDto })
   user: UserDto;
+}
+
+export class LocaleDto {
+  @ApiProperty({ enum: ['en', 'km'] })
+  @IsIn(['en', 'km'])
+  locale: 'en' | 'km';
+}
+
+export class RegenerateCodesDto {
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  password: string;
+
+  @ApiProperty({
+    example: '123456',
+    description: 'A current code from the app.',
+  })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(20)
+  code: string;
+}
+
+export class DeleteAccountDto {
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  password: string;
+
+  @ApiProperty({
+    required: false,
+    example: '123456',
+    description: 'Needed only when two-step login is on.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  code?: string;
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import AsyncState from '../components/AsyncState.vue';
 import MemberInvite from '../components/MemberInvite.vue';
@@ -8,6 +9,8 @@ import RelationForm from '../components/RelationForm.vue';
 import TreeCanvas from '../components/TreeCanvas.vue';
 import TreeSettings from '../components/TreeSettings.vue';
 import { useStringParam, useStringQuery } from '../composables/useRouteString';
+import { confirm } from '../composables/useConfirm';
+import { useToast } from '../composables/useToast';
 import { ApiError, deletePerson } from '../services/api';
 import { useMemoriesStore } from '../stores/memories';
 import { useSessionStore } from '../stores/session';
@@ -37,9 +40,11 @@ import type { Person } from '../types';
  * (docs/m1-explain.md), so they live here and die with the page.
  */
 const store = useTreeStore();
+const toast = useToast();
 const memories = useMemoriesStore();
 const session = useSessionStore();
 const router = useRouter();
+const { t } = useI18n();
 
 const treeId = useStringParam('treeId');
 const selectedPersonId = useStringQuery('person');
@@ -201,12 +206,20 @@ function mayEdit(person: Person | null): boolean {
 function onPersonSaved(person: Person): void {
   store.putPerson(person);
   closePanel();
+  toast.show(
+    'success',
+    t('toast.personAdded.title'),
+    t('toast.personAdded.text', { name: person.fullName }),
+  );
 }
 
 async function onDeletePerson(person: Person): Promise<void> {
-  const confirmed = window.confirm(
-    `Delete ${person.fullName} and everything attached to them — their links and memories? This cannot be undone.`,
-  );
+  const confirmed = await confirm({
+    title: t('person.deletePersonTitle', { name: person.fullName }),
+    message: t('person.deletePersonBody'),
+    confirmLabel: t('person.deletePersonConfirm'),
+    cancelLabel: t('confirm.keepIt'),
+  });
   if (!confirmed) return;
 
   actionError.value = null;
@@ -219,7 +232,7 @@ async function onDeletePerson(person: Person): Promise<void> {
     }
   } catch (reason) {
     actionError.value =
-      reason instanceof ApiError ? reason.message : 'That person could not be deleted.';
+      reason instanceof ApiError ? reason.message : t('person.deletePersonFailed');
   }
 }
 
@@ -251,7 +264,7 @@ const relationPersonId = computed(
   <section>
     <p class="crumb">
       <RouterLink to="/">
-        My trees
+        {{ t('tree.crumbTrees') }}
       </RouterLink>
       / {{ store.tree.data?.name ?? treeId }}
     </p>
@@ -260,7 +273,7 @@ const relationPersonId = computed(
          can do with it -->
     <header class="head">
       <div class="head__text">
-        <h1>{{ store.tree.data?.name ?? 'Family tree' }}</h1>
+        <h1>{{ store.tree.data?.name ?? t('tree.defaultName') }}</h1>
         <p
           v-if="store.tree.data?.description"
           class="head__desc"
@@ -271,11 +284,18 @@ const relationPersonId = computed(
           v-if="store.myRole"
           class="role"
         >
-          You are <strong>{{ store.myRole.toLowerCase() }}</strong> here
+          <i18n-t
+            keypath="tree.youAre"
+            tag="span"
+          >
+            <template #role>
+              <strong>{{ t(`roles.${store.myRole.toLowerCase()}`) }}</strong>
+            </template>
+          </i18n-t>
           <span
             v-if="!store.canWrite"
             class="role__note"
-          >— you can read, not write</span>
+          >{{ t('tree.readOnlyNote') }}</span>
         </p>
       </div>
 
@@ -290,7 +310,7 @@ const relationPersonId = computed(
           class="head__secondary"
           @click="openNewPerson"
         >
-          Add a person
+          {{ t('tree.addPerson') }}
         </button>
 
         <button
@@ -299,7 +319,7 @@ const relationPersonId = computed(
           class="head__secondary"
           @click="panel = panel === 'relations' ? 'none' : 'relations'"
         >
-          Link relatives
+          {{ t('tree.linkRelatives') }}
         </button>
 
         <RouterLink
@@ -325,7 +345,7 @@ const relationPersonId = computed(
             <path d="M12 20h9" />
             <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
           </svg>
-          Add a memory
+          {{ t('tree.addMemory') }}
         </RouterLink>
       </div>
     </header>
@@ -334,7 +354,7 @@ const relationPersonId = computed(
     <dl class="stats">
       <div class="stat">
         <dt class="stat__label">
-          Family members
+          {{ t('tree.statMembers') }}
         </dt>
         <dd class="stat__value">
           {{ statValue(peopleReady, peopleCount) }}
@@ -342,7 +362,7 @@ const relationPersonId = computed(
       </div>
       <div class="stat">
         <dt class="stat__label">
-          Generations
+          {{ t('tree.statGenerations') }}
         </dt>
         <dd class="stat__value">
           {{ statValue(peopleReady, generationCount) }}
@@ -350,7 +370,7 @@ const relationPersonId = computed(
       </div>
       <div class="stat">
         <dt class="stat__label">
-          Memories
+          {{ t('tree.statMemories') }}
         </dt>
         <dd class="stat__value">
           {{ statValue(memoriesReady, memoryCount) }}
@@ -391,7 +411,7 @@ const relationPersonId = computed(
         <div
           class="board__tabs"
           role="tablist"
-          aria-label="How to look at this tree"
+          :aria-label="t('tree.lookAt')"
         >
           <button
             id="tab-tree"
@@ -438,7 +458,7 @@ const relationPersonId = computed(
               />
               <path d="M12 7v4M6 17v-3h12v3" />
             </svg>
-            Family tree
+            {{ t('tree.tabTree') }}
           </button>
           <button
             id="tab-memories"
@@ -476,7 +496,7 @@ const relationPersonId = computed(
                 r="1.5"
               />
             </svg>
-            Memories
+            {{ t('tree.tabMemories') }}
           </button>
         </div>
 
@@ -484,12 +504,12 @@ const relationPersonId = computed(
         <div
           class="board__zoom"
           role="group"
-          aria-label="Zoom the tree"
+          :aria-label="t('tree.zoom')"
         >
           <button
             type="button"
             class="board__zoombtn"
-            aria-label="Zoom out"
+            :aria-label="t('tree.zoomOut')"
             :disabled="!canZoom"
             @click="zoomOut"
           >
@@ -513,7 +533,7 @@ const relationPersonId = computed(
           <button
             type="button"
             class="board__zoombtn"
-            aria-label="Zoom in"
+            :aria-label="t('tree.zoomIn')"
             :disabled="!canZoom"
             @click="zoomIn"
           >
@@ -533,7 +553,7 @@ const relationPersonId = computed(
           <button
             type="button"
             class="board__zoombtn"
-            aria-label="Fit the tree to the screen"
+            :aria-label="t('tree.fit')"
             :disabled="!canZoom"
             @click="fitTree"
           >
@@ -563,13 +583,11 @@ const relationPersonId = computed(
         <AsyncState
           :state="store.loadState"
           :empty="isEmpty"
+          :art="tab === 'memories' ? 'memories' : 'sapling'"
           @retry="store.open(treeId)"
         >
           <template #empty>
-            <p>
-              Nobody has been added to this tree yet. That is the whole point of
-              this one — it is here to show what an empty tree looks like.
-            </p>
+            <p>{{ tab === 'memories' ? t('tree.noMemories') : t('tree.emptyTree') }}</p>
           </template>
 
           <TreeCanvas
@@ -594,10 +612,11 @@ const relationPersonId = computed(
             <AsyncState
               :state="memories.list"
               :empty="noMemories"
+              art="memories"
               @retry="memories.fetchForTree(treeId)"
             >
               <template #empty>
-                <p>No memories have been recorded in this tree yet.</p>
+                <p>{{ t('tree.noMemories') }}</p>
               </template>
 
               <ol class="tmemories__list">
@@ -614,7 +633,7 @@ const relationPersonId = computed(
                       class="tmemory__vis"
                       :class="`tmemory__vis--${memory.visibility.toLowerCase()}`"
                     >
-                      {{ memory.visibility === 'PRIVATE' ? 'only me' : 'whole tree' }}
+                      {{ memory.visibility === 'PRIVATE' ? t('tree.visPrivate') : t('tree.visTree') }}
                     </span>
                   </div>
                   <p class="tmemory__meta">
@@ -626,7 +645,7 @@ const relationPersonId = computed(
                     >
                       {{ personName(memory.personId) }}
                     </RouterLink>
-                    · {{ memory.happenedAt ?? 'no date recorded' }}
+                    · {{ memory.happenedAt ?? t('tree.noDate') }}
                   </p>
                   <p class="tmemory__body">
                     {{ memory.body }}
@@ -654,7 +673,7 @@ const relationPersonId = computed(
               :key="group.label"
               class="panel__group"
             >
-              <h3>{{ group.label }}</h3>
+              <h3>{{ t(`person.${group.label}`) }}</h3>
               <p>
                 <template
                   v-for="(person, i) in group.people"
@@ -674,19 +693,20 @@ const relationPersonId = computed(
               v-if="ancestorIds.length + descendantIds.length > 0"
               class="panel__path"
             >
-              Highlighted: {{ ancestorIds.length }} ancestor{{
-                ancestorIds.length === 1 ? '' : 's'
-              }},
-              {{ descendantIds.length }} descendant{{
-                descendantIds.length === 1 ? '' : 's'
-              }}.
+              {{
+                t(
+                  'tree.highlighted',
+                  { a: ancestorIds.length, d: descendantIds.length },
+                  ancestorIds.length,
+                )
+              }}
             </p>
 
             <RouterLink
               class="panel__open"
               :to="{ name: 'person', params: { treeId, personId: selectedPerson.id } }"
             >
-              Open {{ selectedPerson.fullName }}'s page
+              {{ t('tree.openPage', { name: selectedPerson.fullName }) }}
             </RouterLink>
 
             <!-- FR-4.4 / FR-4.6 — edit and delete, offered only where the
@@ -700,14 +720,14 @@ const relationPersonId = computed(
                 class="panel__btn"
                 @click="openEditPerson(selectedPerson)"
               >
-                Edit
+                {{ t('tree.edit') }}
               </button>
               <button
                 type="button"
                 class="panel__btn panel__btn--danger"
                 @click="onDeletePerson(selectedPerson)"
               >
-                Delete
+                {{ t('tree.delete') }}
               </button>
             </div>
           </aside>
@@ -744,8 +764,8 @@ const relationPersonId = computed(
           </svg>
         </span>
         <span class="promo__text">
-          <span class="promo__title">Family memories</span>
-          <span class="promo__note">Preserve stories and photographs</span>
+          <span class="promo__title">{{ t('tree.promoMemories') }}</span>
+          <span class="promo__note">{{ t('tree.promoMemoriesNote') }}</span>
         </span>
       </button>
 
@@ -778,9 +798,9 @@ const relationPersonId = computed(
           </svg>
         </span>
         <span class="promo__text">
-          <span class="promo__title">Life events</span>
-          <span class="promo__note">Birthdays, milestones, anniversaries</span>
-          <span class="promo__pending">Coming soon</span>
+          <span class="promo__title">{{ t('tree.promoEvents') }}</span>
+          <span class="promo__note">{{ t('tree.promoEventsNote') }}</span>
+          <span class="promo__pending">{{ t('tree.comingSoon') }}</span>
         </span>
       </div>
     </div>

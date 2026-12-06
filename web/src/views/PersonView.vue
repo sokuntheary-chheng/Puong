@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import AsyncState from '../components/AsyncState.vue';
 import PersonForm from '../components/PersonForm.vue';
+import { confirm } from '../composables/useConfirm';
 import { useStringParam } from '../composables/useRouteString';
 import { ApiError, deletePerson } from '../services/api';
 import { useMemoriesStore } from '../stores/memories';
@@ -31,6 +33,7 @@ const treeStore = useTreeStore();
 const memories = useMemoriesStore();
 const session = useSessionStore();
 const router = useRouter();
+const { t } = useI18n();
 
 const treeId = useStringParam('treeId');
 const personId = useStringParam('personId');
@@ -77,9 +80,12 @@ async function onDeletePerson(): Promise<void> {
   const target = person.value;
   if (target === undefined) return;
 
-  const confirmed = window.confirm(
-    `Delete ${target.fullName} and everything attached to them — their links and memories? This cannot be undone.`,
-  );
+  const confirmed = await confirm({
+    title: t('person.deletePersonTitle', { name: target.fullName }),
+    message: t('person.deletePersonBody'),
+    confirmLabel: t('person.deletePersonConfirm'),
+    cancelLabel: t('confirm.keepIt'),
+  });
   if (!confirmed) return;
 
   actionError.value = null;
@@ -89,7 +95,7 @@ async function onDeletePerson(): Promise<void> {
     await router.push({ name: 'tree', params: { treeId: treeId.value } });
   } catch (reason) {
     actionError.value =
-      reason instanceof ApiError ? reason.message : 'That person could not be deleted.';
+      reason instanceof ApiError ? reason.message : t('person.deletePersonFailed');
   }
 }
 
@@ -120,7 +126,7 @@ function cancelEditMemory(): void {
 async function saveMemory(memory: Memory): Promise<void> {
   if (memoryBusy.value) return;
   if (draftTitle.value.trim() === '' || draftBody.value.trim() === '') {
-    memoryError.value = 'A title and a body are both required (FR-6.1).';
+    memoryError.value = t('person.bothRequired');
     return;
   }
 
@@ -138,16 +144,19 @@ async function saveMemory(memory: Memory): Promise<void> {
     memoryError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That memory could not be saved.';
+        : t('person.saveFailed');
   } finally {
     memoryBusy.value = false;
   }
 }
 
 async function deleteMemory(memory: Memory): Promise<void> {
-  const confirmed = window.confirm(
-    `Delete “${memory.title}”? This cannot be undone.`,
-  );
+  const confirmed = await confirm({
+    title: t('person.deleteMemoryTitle', { title: memory.title }),
+    message: t('person.deleteMemoryBody'),
+    confirmLabel: t('person.deleteMemoryConfirm'),
+    cancelLabel: t('confirm.keepIt'),
+  });
   if (!confirmed) return;
 
   memoryBusy.value = true;
@@ -158,7 +167,7 @@ async function deleteMemory(memory: Memory): Promise<void> {
     memoryError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That memory could not be deleted.';
+        : t('person.deleteMemoryFailed');
   } finally {
     memoryBusy.value = false;
   }
@@ -192,7 +201,7 @@ watch(
 );
 
 function formatDate(value: string | null): string {
-  return value === null ? 'not recorded' : value;
+  return value === null ? t('person.notRecorded') : value;
 }
 </script>
 
@@ -200,7 +209,7 @@ function formatDate(value: string | null): string {
   <section>
     <p class="crumb">
       <RouterLink to="/">
-        My trees
+        {{ t('person.crumbTrees') }}
       </RouterLink>
       /
       <RouterLink :to="{ name: 'tree', params: { treeId } }">
@@ -215,7 +224,7 @@ function formatDate(value: string | null): string {
       @retry="treeStore.open(treeId)"
     >
       <template #empty>
-        <p>There is nobody with that id in this tree.</p>
+        <p>{{ t('person.nobody') }}</p>
       </template>
 
       <h1>{{ person?.fullName }}</h1>
@@ -231,14 +240,14 @@ function formatDate(value: string | null): string {
           class="writes__btn"
           @click="editing = true"
         >
-          Edit this person
+          {{ t('person.edit') }}
         </button>
         <button
           type="button"
           class="writes__btn writes__btn--danger"
           @click="onDeletePerson"
         >
-          Delete
+          {{ t('person.delete') }}
         </button>
       </div>
 
@@ -260,14 +269,14 @@ function formatDate(value: string | null): string {
       />
 
       <dl class="facts">
-        <dt>Nickname</dt>
-        <dd>{{ person?.nickname ?? 'not recorded' }}</dd>
+        <dt>{{ t('person.nickname') }}</dt>
+        <dd>{{ person?.nickname ?? t('person.notRecorded') }}</dd>
 
-        <dt>Born</dt>
+        <dt>{{ t('person.born') }}</dt>
         <dd>{{ formatDate(person?.birthDate ?? null) }}</dd>
 
-        <dt>Died</dt>
-        <dd>{{ person?.isLiving ? 'living' : formatDate(person?.deathDate ?? null) }}</dd>
+        <dt>{{ t('person.died') }}</dt>
+        <dd>{{ person?.isLiving ? t('person.livingNow') : formatDate(person?.deathDate ?? null) }}</dd>
       </dl>
 
       <p
@@ -282,7 +291,7 @@ function formatDate(value: string | null): string {
         :key="group.label"
         class="group"
       >
-        <h2>{{ group.label }}</h2>
+        <h2>{{ t(`person.${group.label}`) }}</h2>
         <p>
           <template
             v-for="(relative, i) in group.people"
@@ -301,29 +310,30 @@ function formatDate(value: string | null): string {
       <hr />
 
       <div class="memories__head">
-        <h2>Memories</h2>
+        <h2>{{ t('person.memories') }}</h2>
         <RouterLink
           v-if="treeStore.canWrite"
           class="memories__add"
           :to="{ name: 'memory-new', params: { treeId, personId } }"
         >
-          Add a memory
+          {{ t('person.addMemory') }}
         </RouterLink>
         <p
           v-else
           class="memories__readonly"
         >
-          Only an owner or a contributor can add a memory here.
+          {{ t('person.readOnly') }}
         </p>
       </div>
 
       <AsyncState
         :state="memories.list"
         :empty="noMemories"
+        art="memories"
         @retry="memories.fetchFor(treeId, personId)"
       >
         <template #empty>
-          <p>No memories have been recorded for {{ person?.fullName }} yet.</p>
+          <p>{{ t('person.noMemories', { name: person?.fullName ?? '' }) }}</p>
         </template>
 
         <ol class="memories">
@@ -338,7 +348,7 @@ function formatDate(value: string | null): string {
                 class="memory__vis"
                 :class="`memory__vis--${memory.visibility.toLowerCase()}`"
               >
-                {{ memory.visibility === 'PRIVATE' ? 'only me' : 'whole tree' }}
+                {{ memory.visibility === 'PRIVATE' ? t('person.visPrivate') : t('person.visTree') }}
               </span>
             </div>
 
@@ -350,7 +360,7 @@ function formatDate(value: string | null): string {
             />
 
             <p class="memory__meta">
-              {{ memory.happenedAt ?? 'no date recorded' }}
+              {{ memory.happenedAt ?? t('person.noDate') }}
             </p>
             <p class="memory__body">
               {{ memory.body }}
@@ -369,7 +379,7 @@ function formatDate(value: string | null): string {
                 :disabled="memoryBusy"
                 @click="startEditMemory(memory)"
               >
-                Edit
+                {{ t('person.editMemory') }}
               </button>
               <button
                 v-if="mayDeleteMemory(memory)"
@@ -378,7 +388,7 @@ function formatDate(value: string | null): string {
                 :disabled="memoryBusy"
                 @click="deleteMemory(memory)"
               >
-                Delete
+                {{ t('person.deleteMemory') }}
               </button>
             </div>
 
@@ -388,7 +398,7 @@ function formatDate(value: string | null): string {
               class="medit"
               @submit.prevent="saveMemory(memory)"
             >
-              <label :for="`title-${memory.id}`">Title</label>
+              <label :for="`title-${memory.id}`">{{ t('person.title') }}</label>
               <input
                 :id="`title-${memory.id}`"
                 v-model="draftTitle"
@@ -396,7 +406,7 @@ function formatDate(value: string | null): string {
                 required
               />
 
-              <label :for="`body-${memory.id}`">Body</label>
+              <label :for="`body-${memory.id}`">{{ t('person.body') }}</label>
               <textarea
                 :id="`body-${memory.id}`"
                 v-model="draftBody"
@@ -404,23 +414,23 @@ function formatDate(value: string | null): string {
                 required
               />
 
-              <label :for="`date-${memory.id}`">Occurred on</label>
+              <label :for="`date-${memory.id}`">{{ t('person.occurred') }}</label>
               <input
                 :id="`date-${memory.id}`"
                 v-model="draftHappenedAt"
                 type="date"
               />
 
-              <label :for="`vis-${memory.id}`">Who can see it</label>
+              <label :for="`vis-${memory.id}`">{{ t('person.who') }}</label>
               <select
                 :id="`vis-${memory.id}`"
                 v-model="draftVisibility"
               >
                 <option value="TREE">
-                  Everyone in the tree
+                  {{ t('person.everyone') }}
                 </option>
                 <option value="PRIVATE">
-                  Only me
+                  {{ t('person.onlyMe') }}
                 </option>
               </select>
 
@@ -437,7 +447,7 @@ function formatDate(value: string | null): string {
                   type="submit"
                   :disabled="memoryBusy"
                 >
-                  {{ memoryBusy ? 'Saving…' : 'Save changes' }}
+                  {{ memoryBusy ? t('common.saving') : t('person.saveChanges') }}
                 </button>
                 <button
                   type="button"
@@ -445,7 +455,7 @@ function formatDate(value: string | null): string {
                   :disabled="memoryBusy"
                   @click="cancelEditMemory"
                 >
-                  Cancel
+                  {{ t('common.cancel') }}
                 </button>
               </div>
             </form>

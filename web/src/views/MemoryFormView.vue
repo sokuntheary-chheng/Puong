@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import BearScene from '../components/BearScene.vue';
 import { useStringParam } from '../composables/useRouteString';
+import { useToast } from '../composables/useToast';
 import { ApiError, uploadPhoto } from '../services/api';
 import { useMemoriesStore } from '../stores/memories';
 import type { MemoryVisibility } from '../types';
@@ -15,6 +18,7 @@ import {
   validateTitle,
 } from '../utils/memoryValidation';
 import type { FieldName } from '../utils/memoryValidation';
+import { localiseValidation } from '../utils/validationText';
 
 /**
  * /trees/:treeId/people/:personId/memories/new — M1 item 4.
@@ -32,6 +36,8 @@ import type { FieldName } from '../utils/memoryValidation';
 const treeId = useStringParam('treeId');
 const personId = useStringParam('personId');
 const memories = useMemoriesStore();
+const toast = useToast();
+const { t, locale } = useI18n();
 
 const title = ref('');
 const body = ref('');
@@ -77,7 +83,7 @@ const isValid = computed(() => isFormValid(errors.value));
 /** Show an error once the field has been submitted or left. */
 function errorFor(field: FieldName): string | null {
   if (!submitted.value && !touched[field]) return null;
-  return errors.value[field] ?? null;
+  return localiseValidation(errors.value[field], t, locale.value);
 }
 
 function onBlur(field: FieldName): void {
@@ -128,7 +134,7 @@ async function onSubmit(): Promise<void> {
       uploadError.value =
         reason instanceof ApiError
           ? reason.message
-          : 'The photograph could not be uploaded. Nothing was saved.';
+          : t('memoryForm.uploadFailed');
       return;
     } finally {
       uploading.value = false;
@@ -144,6 +150,13 @@ async function onSubmit(): Promise<void> {
     visibility: visibility.value,
     photoUrl,
   });
+  if (accepted.value) {
+    toast.show(
+      'star',
+      t('toast.memoryKept.title'),
+      t('toast.memoryKept.text'),
+    );
+  }
 }
 
 function resetForm(): void {
@@ -159,33 +172,44 @@ function resetForm(): void {
 }
 
 /* Live hints, so the rule is visible before the user trips over it. */
-const titleHint = computed(() => {
-  const error = validateTitle(title.value);
-  return error === null ? 'Required.' : error;
-});
-const bodyHint = computed(() => {
-  const error = validateBody(body.value);
-  return error === null ? 'Required.' : error;
-});
-const dateHint = computed(() => {
-  const error = validateHappenedAt(happenedAt.value);
-  return error === null ? 'Optional.' : error;
-});
-const photoHint = computed(() => {
-  const error = validatePhoto(photo.value);
-  return error === null
-    ? `Optional — ${ALLOWED_IMAGE_LABELS} up to ${MAX_IMAGE_MB} MB.`
-    : error;
-});
+const titleHint = computed(
+  () =>
+    localiseValidation(validateTitle(title.value), t, locale.value) ??
+    t('memoryForm.required'),
+);
+const bodyHint = computed(
+  () =>
+    localiseValidation(validateBody(body.value), t, locale.value) ??
+    t('memoryForm.required'),
+);
+const dateHint = computed(
+  () =>
+    localiseValidation(validateHappenedAt(happenedAt.value), t, locale.value) ??
+    t('memoryForm.optional'),
+);
+const photoHint = computed(
+  () =>
+    localiseValidation(validatePhoto(photo.value), t, locale.value) ??
+    t('memoryForm.photoOptional', { types: ALLOWED_IMAGE_LABELS, max: MAX_IMAGE_MB }),
+);
 
 const acceptedSummary = computed(() => [
-  ['Tree', treeId.value],
-  ['Person', personId.value],
-  ['Title', title.value.trim()],
-  ['Body', body.value.trim()],
-  ['Occurred', happenedAt.value === '' ? 'no date given' : happenedAt.value],
-  ['Visibility', visibility.value],
-  ['Photograph', photoName.value === '' ? 'none' : photoName.value],
+  [t('memoryForm.sumTree'), treeId.value],
+  [t('memoryForm.sumPerson'), personId.value],
+  [t('memoryForm.sumTitle'), title.value.trim()],
+  [t('memoryForm.sumBody'), body.value.trim()],
+  [
+    t('memoryForm.sumOccurred'),
+    happenedAt.value === '' ? t('memoryForm.noDate') : happenedAt.value,
+  ],
+  [
+    t('memoryForm.sumVisibility'),
+    visibility.value === 'TREE' ? t('memoryForm.visTree') : t('memoryForm.visPrivate'),
+  ],
+  [
+    t('memoryForm.sumPhoto'),
+    photoName.value === '' ? t('memoryForm.none') : photoName.value,
+  ],
 ]);
 </script>
 
@@ -195,10 +219,10 @@ const acceptedSummary = computed(() => [
       <RouterLink :to="{ name: 'person', params: { treeId, personId } }">
         {{ personId }}
       </RouterLink>
-      / new memory
+      / {{ t('memoryForm.crumbNew') }}
     </p>
 
-    <h1>Add a memory</h1>
+    <h1>{{ t('memoryForm.heading') }}</h1>
 
     <form
       novalidate
@@ -210,7 +234,7 @@ const acceptedSummary = computed(() => [
         class="field"
         :class="{ 'field--invalid': errorFor('title') }"
       >
-        <label for="memory-title">Title</label>
+        <label for="memory-title">{{ t('memoryForm.title') }}</label>
         <input
           id="memory-title"
           v-model="title"
@@ -235,7 +259,7 @@ const acceptedSummary = computed(() => [
         class="field"
         :class="{ 'field--invalid': errorFor('body') }"
       >
-        <label for="memory-body">Body</label>
+        <label for="memory-body">{{ t('memoryForm.body') }}</label>
         <textarea
           id="memory-body"
           v-model="body"
@@ -259,7 +283,7 @@ const acceptedSummary = computed(() => [
         class="field"
         :class="{ 'field--invalid': errorFor('happenedAt') }"
       >
-        <label for="memory-happenedAt">Occurred on</label>
+        <label for="memory-happenedAt">{{ t('memoryForm.occurred') }}</label>
         <input
           id="memory-happenedAt"
           v-model="happenedAt"
@@ -280,7 +304,7 @@ const acceptedSummary = computed(() => [
 
       <!-- Visibility (FR-6.6) -->
       <fieldset class="field">
-        <legend>Who can see it</legend>
+        <legend>{{ t('memoryForm.who') }}</legend>
         <label class="choice">
           <input
             v-model="visibility"
@@ -289,8 +313,8 @@ const acceptedSummary = computed(() => [
             value="TREE"
           />
           <span>
-            Everyone in the tree
-            <small>Every active member can read it.</small>
+            {{ t('memoryForm.everyone') }}
+            <small>{{ t('memoryForm.everyoneHint') }}</small>
           </span>
         </label>
         <label class="choice">
@@ -301,8 +325,8 @@ const acceptedSummary = computed(() => [
             value="PRIVATE"
           />
           <span>
-            Only me
-            <small>Nobody else sees it — not even the owner.</small>
+            {{ t('memoryForm.onlyMe') }}
+            <small>{{ t('memoryForm.onlyMeHint') }}</small>
           </span>
         </label>
       </fieldset>
@@ -312,7 +336,7 @@ const acceptedSummary = computed(() => [
         class="field"
         :class="{ 'field--invalid': errorFor('photo') }"
       >
-        <label for="memory-photo">Photograph</label>
+        <label for="memory-photo">{{ t('memoryForm.photo') }}</label>
         <input
           id="memory-photo"
           type="file"
@@ -338,7 +362,7 @@ const acceptedSummary = computed(() => [
             type="button"
             @click="clearPhoto"
           >
-            Remove
+            {{ t('memoryForm.remove') }}
           </button>
         </p>
       </div>
@@ -348,7 +372,7 @@ const acceptedSummary = computed(() => [
         class="form__summary"
         role="alert"
       >
-        The photograph was refused: {{ uploadError }}
+        {{ t('memoryForm.refused', { error: uploadError }) }}
       </p>
 
       <div class="actions">
@@ -358,10 +382,10 @@ const acceptedSummary = computed(() => [
         >
           {{
             uploading
-              ? 'Uploading the photograph…'
+              ? t('memoryForm.uploading')
               : memories.created.status === 'loading'
-                ? 'Saving…'
-                : 'Save memory'
+                ? t('common.saving')
+                : t('memoryForm.save')
           }}
         </button>
         <button
@@ -369,7 +393,7 @@ const acceptedSummary = computed(() => [
           class="actions__secondary"
           @click="resetForm"
         >
-          Clear
+          {{ t('memoryForm.clear') }}
         </button>
       </div>
 
@@ -378,8 +402,7 @@ const acceptedSummary = computed(() => [
         class="form__summary"
         role="alert"
       >
-        {{ Object.keys(errors).length }}
-        field(s) need attention before this can be saved.
+        {{ t('memoryForm.attention', { n: Object.keys(errors).length }) }}
       </p>
 
       <p
@@ -387,7 +410,7 @@ const acceptedSummary = computed(() => [
         class="form__summary"
         role="alert"
       >
-        The memory could not be saved: {{ memories.created.error }}
+        {{ t('memoryForm.saveFailed', { error: memories.created.error }) }}
       </p>
     </form>
 
@@ -396,10 +419,14 @@ const acceptedSummary = computed(() => [
       class="accepted"
       role="status"
     >
-      <h2>Saved</h2>
+      <BearScene
+        class="accepted__bear"
+        pose="thumbs"
+        :size="96"
+      />
+      <h2>{{ t('memoryForm.saved') }}</h2>
       <p>
-        Written as <code>{{ memories.created.data?.id }}</code> and placed at
-        the top of this person's memories.
+        {{ t('memoryForm.written', { id: memories.created.data?.id ?? '' }) }}
       </p>
       <dl>
         <template
@@ -414,7 +441,7 @@ const acceptedSummary = computed(() => [
         class="accepted__back"
         :to="{ name: 'person', params: { treeId, personId } }"
       >
-        Back to this person's page
+        {{ t('memoryForm.back') }}
       </RouterLink>
     </div>
   </section>
@@ -499,6 +526,11 @@ const acceptedSummary = computed(() => [
 .form__summary {
   color: var(--danger);
   font-weight: 600;
+}
+
+.accepted__bear {
+  float: right;
+  margin: 0 0 0.5rem 1rem;
 }
 
 .accepted {

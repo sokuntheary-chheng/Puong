@@ -112,8 +112,61 @@ const router = createRouter({
       meta: { title: 'Search' },
     },
 
-    /* Anything else is a mistyped URL, not a 404 page — M1 has no 404 view. */
-    { path: '/:pathMatch(.*)*', redirect: '/' },
+    {
+      path: '/account',
+      name: 'account',
+      component: () => import('../views/AccountView.vue'),
+      meta: { title: 'Account and security' },
+    },
+    {
+      path: '/privacy',
+      name: 'privacy',
+      component: () => import('../views/PrivacyView.vue'),
+      /* Open: anybody should be able to read what is done with their data
+         before they sign up — and after they have left. */
+      meta: { title: 'Privacy policy', open: true },
+    },
+    {
+      path: '/terms',
+      name: 'terms',
+      component: () => import('../views/TermsView.vue'),
+      meta: { title: 'Terms of use', open: true },
+    },
+    {
+      path: '/forgot-password',
+      name: 'forgot-password',
+      component: () => import('../views/ForgotPasswordView.vue'),
+      /* Public like the login form it sits beside: you cannot ask for a
+         way back in while holding the key. */
+      meta: { title: 'Reset your password', public: true },
+    },
+    {
+      path: '/reset-password',
+      name: 'reset-password',
+      component: () => import('../views/ResetPasswordView.vue'),
+      /* Open, not public: the link works the same signed in or out. */
+      meta: { title: 'Choose a new password', open: true },
+    },
+    {
+      path: '/verify-email',
+      name: 'verify-email',
+      component: () => import('../views/VerifyEmailView.vue'),
+      meta: { title: 'Confirm your email', open: true },
+    },
+    {
+      path: '/error',
+      name: 'error',
+      component: () => import('../views/ErrorView.vue'),
+      meta: { title: 'Something went wrong', open: true },
+    },
+
+    /* Anything else is a mistyped or stale link: say so, and offer the way home. */
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('../views/NotFoundView.vue'),
+      meta: { title: 'Page not found', open: true },
+    },
   ],
 
   /* Remember the scroll position when moving back up the tree. */
@@ -161,6 +214,10 @@ function safeNext(value: unknown): string | null {
  *   evidence.
  */
 router.beforeEach(async (to) => {
+  /* The 404 and error pages answer to everybody: sending a signed-out
+     visitor from a dead link to the login form would hide the dead link. */
+  if (to.meta.open === true) return true;
+
   const session = useSessionStore();
   await session.restore();
 
@@ -174,6 +231,14 @@ router.beforeEach(async (to) => {
   }
 
   return true;
+});
+
+/* A screen that failed to load at all (a script that would not download, a
+   guard that threw) ends on the error page rather than on a blank shell. */
+router.onError(() => {
+  if (router.currentRoute.value.name !== 'error') {
+    void router.replace({ name: 'error' });
+  }
 });
 
 /* Each route names its own document title. */

@@ -29,6 +29,12 @@ export interface User {
   email: string;
   displayName: string;
   createdAt: string;
+  /** When the address was confirmed through the emailed link; null until then. */
+  emailVerifiedAt: string | null;
+  /** When two-step login was switched on; null while it is off. */
+  totpEnabledAt: string | null;
+  /** The language the member reads — the interface and the emails. */
+  locale: string;
 }
 
 export interface Tree {

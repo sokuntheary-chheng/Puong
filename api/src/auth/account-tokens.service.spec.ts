@@ -1,0 +1,136 @@
+import { BadRequestException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
+import { AccountTokensService } from './account-tokens.service';
+
+const sha256 = (value: string): string =>
+  createHash('sha256').update(value).digest('hex');
+
+const anyDate = expect.any(Date) as Date;
+
+describe('AccountTokensService', () => {
+  let prisma: ReturnType<typeof createPrismaMock>;
+  let service: AccountTokensService;
+
+  beforeEach(() => {
+    prisma = createPrismaMock();
+    service = new AccountTokensService(asPrisma(prisma));
+  });
+
+  describe('issue', () => {
+    it('returns a long random token and stores only its hash', async () => {
+      const token = await service.issue('u1', 'RESET_PASSWORD');
+
+      expect(token.length).toBeGreaterThanOrEqual(40);
+      const stored = (
+        prisma.authToken.create.mock.calls as unknown[][]
+      )[0]?.[0] as {
+        data: { tokenHash: string; userId: string; type: string };
+      };
+      expect(stored.data.tokenHash).toBe(sha256(token));
+      expect(stored.data.tokenHash).not.toContain(token);
+      expect(stored.data.userId).toBe('u1');
+      expect(stored.data.type).toBe('RESET_PASSWORD');
+    });
+
+    it('two calls never return the same token', async () => {
+      const first = await service.issue('u1', 'VERIFY_EMAIL');
+      const second = await service.issue('u1', 'VERIFY_EMAIL');
+      expect(first).not.toBe(second);
+    });
+
+    it('retires the unspent links of that kind first', async () => {
+      await service.issue('u1', 'VERIFY_EMAIL');
+
+      expect(prisma.authToken.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', type: 'VERIFY_EMAIL', usedAt: null },
+      });
+    });
+
+    it('a reset lasts an hour and a verification a day', async () => {
+      const before = Date.now();
+      await service.issue('u1', 'RESET_PASSWORD');
+      await service.issue('u1', 'VERIFY_EMAIL');
+
+      const [reset, verify] = (
+        prisma.authToken.create.mock.calls as unknown[][]
+      ).map(
+        (call) =>
+          (call[0] as { data: { expiresAt: Date } }).data.expiresAt.getTime() -
+          before,
+      ) as [number, number];
+      expect(reset).toBeGreaterThan(59 * 60 * 1000);
+      expect(reset).toBeLessThan(61 * 60 * 1000);
+      expect(verify).toBeGreaterThan(23 * 60 * 60 * 1000);
+      expect(verify).toBeLessThan(25 * 60 * 60 * 1000);
+    });
+  });
+
+  describe('consume', () => {
+    const live = (
+      over: Record<string, unknown> = {},
+    ): Record<string, unknown> => ({
+      id: 't1',
+      userId: 'u1',
+      type: 'RESET_PASSWORD',
+      expiresAt: new Date(Date.now() + 60_000),
+      usedAt: null,
+      ...over,
+    });
+
+    it('looks the token up by its hash and returns whose it is', async () => {
+      prisma.authToken.findUnique.mockResolvedValue(live());
+      prisma.authToken.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.consume('raw-token', 'RESET_PASSWORD'),
+      ).resolves.toBe('u1');
+      expect(prisma.authToken.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tokenHash: sha256('raw-token') } }),
+      );
+      expect(prisma.authToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 't1', usedAt: null },
+        data: { usedAt: anyDate },
+      });
+    });
+
+    it.each([
+      ['unknown', null],
+      ['the other kind', live({ type: 'VERIFY_EMAIL' })],
+      ['already used', live({ usedAt: new Date() })],
+      ['expired', live({ expiresAt: new Date(Date.now() - 1) })],
+    ])(
+      'refuses a token that is %s, with the one message',
+      async (_name, row) => {
+        prisma.authToken.findUnique.mockResolvedValue(row);
+
+        const error = await service
+          .consume('raw-token', 'RESET_PASSWORD')
+          .catch((e: unknown) => e as BadRequestException);
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as BadRequestException).message).toMatch(
+          /invalid or has expired/,
+        );
+        expect(prisma.authToken.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('loses gracefully when another request spent it first', async () => {
+      prisma.authToken.findUnique.mockResolvedValue(live());
+      prisma.authToken.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.consume('raw-token', 'RESET_PASSWORD'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  it('revokeAll deletes the unspent links of one kind for one user', async () => {
+    await service.revokeAll('u1', 'RESET_PASSWORD');
+
+    expect(prisma.authToken.deleteMany).toHaveBeenCalledWith({
+      where: { userId: 'u1', type: 'RESET_PASSWORD', usedAt: null },
+    });
+  });
+});

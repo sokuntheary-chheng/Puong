@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import type { AccessService } from '../auth/access.service';
+import type { MailService } from '../mail/mail.service';
 import { asPrisma, createPrismaMock } from '../testing/prisma-mock';
 import { MembershipsService } from './memberships.service';
 
@@ -24,16 +26,84 @@ const aMembership = (over: Record<string, unknown> = {}) => ({
 describe('MembershipsService (FR-3)', () => {
   let prisma: ReturnType<typeof createPrismaMock>;
   let access: { assertRole: jest.Mock };
+  let mail: { send: jest.Mock };
   let service: MembershipsService;
 
   beforeEach(() => {
     prisma = createPrismaMock();
     prisma.tree.findUnique.mockResolvedValue({ id: 't1' });
     access = { assertRole: jest.fn().mockResolvedValue(undefined) };
+    mail = { send: jest.fn().mockResolvedValue(true) };
     service = new MembershipsService(
       asPrisma(prisma),
       access as unknown as AccessService,
+      mail as unknown as MailService,
+      {
+        get: (key: string) =>
+          key === 'APP_URL' ? 'https://puong.example' : undefined,
+      } as unknown as ConfigService,
     );
+  });
+
+  /** Lets a fire-and-forget notification finish before asserting. */
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => setImmediate(resolve));
+
+  describe('the invitation email', () => {
+    const invitee = {
+      id: 'u2',
+      email: 'aunt@example.com',
+      displayName: 'Auntie',
+    };
+    const tree = { name: 'Mango family', owner: { displayName: 'Dara' } };
+
+    beforeEach(() => {
+      prisma.user.findUnique.mockResolvedValue(invitee);
+      prisma.tree.findUnique.mockResolvedValue({ id: 't1', ...tree });
+      prisma.membership.create.mockImplementation((a: { data: object }) =>
+        Promise.resolve(a.data),
+      );
+    });
+
+    it('tells the invitee who invited them, to which tree, as what, and where to answer', async () => {
+      await service.create('t1', {
+        email: 'aunt@example.com',
+        role: 'CONTRIBUTOR',
+      });
+      await flush();
+
+      expect(mail.send).toHaveBeenCalledTimes(1);
+      const sent = (
+        mail.send.mock.calls as [
+          { to: string; subject: string; text: string },
+        ][]
+      )[0]?.[0];
+      expect(sent?.to).toBe('aunt@example.com');
+      expect(sent?.subject).toBe('Dara invited you to “Mango family” on Puong');
+      expect(sent?.text).toContain('as a contributor');
+      expect(sent?.text).toContain('7 days');
+      expect(sent?.text).toContain('https://puong.example/');
+    });
+
+    it('sends nothing when the member is added already ACTIVE', async () => {
+      await service.create('t1', {
+        email: 'aunt@example.com',
+        role: 'VIEWER',
+        status: 'ACTIVE',
+      });
+      await flush();
+
+      expect(mail.send).not.toHaveBeenCalled();
+    });
+
+    it('a failing mail server never fails the invitation', async () => {
+      mail.send.mockRejectedValue(new Error('smtp down'));
+
+      await expect(
+        service.create('t1', { email: 'aunt@example.com', role: 'VIEWER' }),
+      ).resolves.toBeDefined();
+      await flush();
+    });
   });
 
   describe('create / invite (FR-3.1)', () => {

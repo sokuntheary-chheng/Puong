@@ -20,6 +20,9 @@ const safeUser = {
   email: true,
   displayName: true,
   createdAt: true,
+  emailVerifiedAt: true,
+  totpEnabledAt: true,
+  locale: true,
 } as const;
 
 /** Cost 10 ≈ 100ms per hash — bcrypt's own recommendation for a login. */
@@ -65,6 +68,7 @@ export class UsersService {
         email: normaliseEmail(dto.email),
         displayName: dto.displayName.trim(),
         passwordHash,
+        locale: dto.locale === 'km' ? 'km' : 'en',
       },
       select: safeUser,
     });

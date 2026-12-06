@@ -10,6 +10,14 @@ WORKDIR /app/web
 # web/.npmrc sets legacy-peer-deps=true; copying the directory brings it
 # along, which is why there is no separate configuration step.
 COPY web/ ./
+
+# Shown on the privacy and terms pages as "the person to write to". Optional:
+# build with  --build-arg VITE_CONTACT_EMAIL=you@example.com  (compose passes it
+# from the root .env). Without it the pages say "the administrator".
+ARG VITE_CONTACT_EMAIL=
+ENV VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL
+ARG VITE_DEMO=true
+ENV VITE_DEMO=$VITE_DEMO
 RUN npm ci && npm run build
 
 # --- runtime ---------------------------------------------------------------

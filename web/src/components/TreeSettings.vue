@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import {
   acceptSuccessor,
@@ -11,6 +12,8 @@ import {
   listUsers,
   updateTree,
 } from '../services/api';
+import { confirm } from '../composables/useConfirm';
+import BearScene from './BearScene.vue';
 import { useSessionStore } from '../stores/session';
 import { useTreeStore } from '../stores/tree';
 import type { Membership, SuccessorInfo, User } from '../types';
@@ -42,6 +45,7 @@ const emit = defineEmits<{
 const store = useTreeStore();
 const session = useSessionStore();
 const router = useRouter();
+const { t } = useI18n();
 
 const isOwner = computed(() => store.myRole === 'OWNER');
 
@@ -72,7 +76,7 @@ async function loadMembers(): Promise<void> {
     membersError.value = null;
   } catch (reason) {
     membersError.value =
-      reason instanceof ApiError ? reason.message : 'Members could not be loaded.';
+      reason instanceof ApiError ? reason.message : t('settings.membersFailed');
   }
 }
 
@@ -101,7 +105,7 @@ async function loadSuccessor(): Promise<void> {
     successorError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'The succession record could not be loaded.';
+        : t('settings.successorFailed');
   }
 }
 
@@ -140,7 +144,7 @@ async function nominate(): Promise<void> {
     actionError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'The nomination could not be made.';
+        : t('settings.nominateFailed');
   } finally {
     busy.value = false;
   }
@@ -158,7 +162,7 @@ async function withdraw(): Promise<void> {
     actionError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'The nomination could not be withdrawn.';
+        : t('settings.withdrawFailed');
   } finally {
     busy.value = false;
   }
@@ -186,7 +190,7 @@ async function answer(accept: boolean): Promise<void> {
     actionError.value =
       reason instanceof ApiError
         ? reason.message
-        : 'That nomination could not be answered.';
+        : t('settings.answerFailed');
   } finally {
     busy.value = false;
   }
@@ -213,11 +217,11 @@ const nameError = ref<string | null>(null);
 async function rename(): Promise<void> {
   const value = name.value.trim();
   if (value.length < 2) {
-    nameError.value = 'A family name needs at least 2 characters.';
+    nameError.value = t('home.nameShort');
     return;
   }
   if (value.length > 120) {
-    nameError.value = 'A family name may be at most 120 characters.';
+    nameError.value = t('home.nameLong');
     return;
   }
 
@@ -231,7 +235,7 @@ async function rename(): Promise<void> {
     store.tree.data = tree;
   } catch (reason) {
     nameError.value =
-      reason instanceof ApiError ? reason.message : 'The tree could not be renamed.';
+      reason instanceof ApiError ? reason.message : t('settings.renameFailed');
   } finally {
     savingName.value = false;
   }
@@ -243,17 +247,20 @@ const deleteError = ref<string | null>(null);
 /**
  * Deleting asks twice, and says what goes with it.
  *
- * `confirm()` rather than a modal component: this is one irreversible
- * action on one screen, and the browser's own dialog cannot be dismissed by
- * a stray click, which is the property that matters here.
+ * A real dialog (`confirm()` from `useConfirm`): "Keep it" is focused first
+ * and Esc cancels, so a stray key or click keeps the tree — the property
+ * that matters for something with no undo.
  */
 async function onDelete(): Promise<void> {
   const tree = store.tree.data;
-  const label = tree?.name ?? 'this tree';
+  const label = tree?.name ?? t('settings.thisTree');
   const people = store.people.data.length;
-  const confirmed = window.confirm(
-    `Delete “${label}” and everything in it — ${people} people, their links and every memory? This cannot be undone.`,
-  );
+  const confirmed = await confirm({
+    title: t('settings.deleteTitle', { name: label }),
+    message: t('settings.deleteBody', { people }, people),
+    confirmLabel: t('settings.deleteConfirm'),
+    cancelLabel: t('confirm.keepIt'),
+  });
   if (!confirmed) return;
 
   deleting.value = true;
@@ -264,7 +271,7 @@ async function onDelete(): Promise<void> {
     await router.push({ name: 'home' });
   } catch (reason) {
     deleteError.value =
-      reason instanceof ApiError ? reason.message : 'The tree could not be deleted.';
+      reason instanceof ApiError ? reason.message : t('settings.deleteFailed');
   } finally {
     deleting.value = false;
   }
@@ -284,12 +291,10 @@ async function onDelete(): Promise<void> {
         id="answer-title"
         class="card__title"
       >
-        You have been named successor
+        {{ t('settings.namedTitle') }}
       </h2>
       <p class="card__note">
-        {{ successor.ownerName }} nominated you on
-        {{ successor.nominatedAt?.slice(0, 10) }}. Ownership moves only when
-        you accept, and {{ successor.ownerName }} becomes a contributor.
+        {{ t('settings.namedBody', { owner: successor.ownerName, date: successor.nominatedAt?.slice(0, 10) ?? '' }) }}
       </p>
       <div class="actions">
         <button
@@ -297,7 +302,7 @@ async function onDelete(): Promise<void> {
           :disabled="busy"
           @click="answer(true)"
         >
-          Accept ownership
+          {{ t('settings.accept') }}
         </button>
         <button
           type="button"
@@ -305,7 +310,7 @@ async function onDelete(): Promise<void> {
           :disabled="busy"
           @click="answer(false)"
         >
-          Decline
+          {{ t('settings.decline') }}
         </button>
       </div>
     </section>
@@ -320,10 +325,10 @@ async function onDelete(): Promise<void> {
           id="rename-title"
           class="card__title"
         >
-          Tree settings
+          {{ t('settings.settings') }}
         </h2>
 
-        <label for="settings-name">Name</label>
+        <label for="settings-name">{{ t('settings.name') }}</label>
         <input
           id="settings-name"
           v-model="name"
@@ -332,7 +337,7 @@ async function onDelete(): Promise<void> {
           minlength="2"
         />
 
-        <label for="settings-description">Description</label>
+        <label for="settings-description">{{ t('settings.description') }}</label>
         <textarea
           id="settings-description"
           v-model="description"
@@ -354,7 +359,7 @@ async function onDelete(): Promise<void> {
             :disabled="savingName"
             @click="rename"
           >
-            {{ savingName ? 'Saving…' : 'Save details' }}
+            {{ savingName ? t('common.saving') : t('settings.saveDetails') }}
           </button>
         </div>
       </section>
@@ -368,7 +373,7 @@ async function onDelete(): Promise<void> {
           id="successor-title"
           class="card__title"
         >
-          Successor
+          {{ t('settings.successor') }}
         </h2>
 
         <p
@@ -383,17 +388,19 @@ async function onDelete(): Promise<void> {
           v-else-if="successor?.successorId"
           class="card__note"
         >
-          <strong>{{ successor.successorName ?? successor.successorId }}</strong>
-          has been nominated on {{ successor.nominatedAt?.slice(0, 10) }} —
-          waiting for them to accept.
+          {{
+            t('settings.nominatedWaiting', {
+              name: successor.successorName ?? successor.successorId,
+              date: successor.nominatedAt?.slice(0, 10) ?? '',
+            })
+          }}
         </p>
 
         <p
           v-else
           class="card__note"
         >
-          No nomination. Whoever takes this over should already be a member,
-          so the transfer is a decision rather than an accident.
+          {{ t('settings.noNomination') }}
         </p>
 
         <!-- FR-9.3 — the transfer that already happened is a fact about this
@@ -404,10 +411,13 @@ async function onDelete(): Promise<void> {
           v-if="successor?.ownershipTransferredAt"
           class="card__transfer"
         >
-          Ownership moved from {{ nameOf(successor.previousOwnerId ?? '') }}
-          to {{ successor.ownerName }} on
-          {{ successor.ownershipTransferredAt.slice(0, 10) }} — recorded with
-          its date.
+          {{
+            t('settings.moved', {
+              from: nameOf(successor.previousOwnerId ?? ''),
+              to: successor.ownerName,
+              date: successor.ownershipTransferredAt.slice(0, 10),
+            })
+          }}
         </p>
 
         <p
@@ -422,20 +432,20 @@ async function onDelete(): Promise<void> {
           v-if="successor?.successorId === null || successor === null"
           class="nominate"
         >
-          <label for="settings-nominee">Nominate</label>
+          <label for="settings-nominee">{{ t('settings.nominate') }}</label>
           <select
             id="settings-nominee"
             v-model="chosenNominee"
           >
             <option value="">
-              choose a member…
+              {{ t('settings.chooseMember') }}
             </option>
             <option
               v-for="member in nominees"
               :key="member.userId"
               :value="member.userId"
             >
-              {{ nameOf(member.userId) }} — {{ member.role.toLowerCase() }}
+              {{ nameOf(member.userId) }} — {{ t(`roles.${member.role.toLowerCase()}`) }}
             </option>
           </select>
           <button
@@ -443,7 +453,7 @@ async function onDelete(): Promise<void> {
             :disabled="busy || chosenNominee === ''"
             @click="nominate"
           >
-            Nominate
+            {{ t('settings.nominate') }}
           </button>
         </div>
 
@@ -457,7 +467,7 @@ async function onDelete(): Promise<void> {
             :disabled="busy"
             @click="withdraw"
           >
-            Withdraw the nomination
+            {{ t('settings.withdraw') }}
           </button>
         </div>
 
@@ -475,15 +485,19 @@ async function onDelete(): Promise<void> {
         class="card card--danger"
         aria-labelledby="delete-title"
       >
+        <BearScene
+          class="card__art"
+          pose="warn"
+          :size="132"
+        />
         <h2
           id="delete-title"
           class="card__title"
         >
-          Delete this tree
+          {{ t('settings.deleteHeading') }}
         </h2>
         <p class="card__note">
-          Removes the tree, its people, their links, every memory and every
-          membership with it. There is no undo.
+          {{ t('settings.deleteNote') }}
         </p>
 
         <p
@@ -501,7 +515,7 @@ async function onDelete(): Promise<void> {
             :disabled="deleting"
             @click="onDelete"
           >
-            {{ deleting ? 'Deleting…' : 'Delete tree' }}
+            {{ deleting ? t('settings.deleting') : t('settings.deleteConfirm') }}
           </button>
         </div>
       </section>
@@ -525,7 +539,25 @@ async function onDelete(): Promise<void> {
 }
 
 .card--danger {
+  position: relative;
   border-left: 3px solid var(--danger);
+  padding-right: 9.5rem;
+}
+
+.card__art {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.25rem;
+}
+
+@media (max-width: 640px) {
+  .card--danger {
+    padding-right: 1rem;
+  }
+
+  .card__art {
+    display: none;
+  }
 }
 
 .card__title {

@@ -5,6 +5,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { ApiExceptionFilter } from './../src/common/api-exception.filter';
+import { codeForStep, stepAt } from './../src/auth/totp';
+import { MailService } from './../src/mail/mail.service';
 import type { ErrorBody } from './../src/common/api-exception.filter';
 
 /**
@@ -1208,6 +1210,717 @@ describe('M4 stories (e2e)', () => {
         .get('/api/trees/t1/memories/mm3')
         .set('Cookie', owner)
         .expect(200);
+    });
+  });
+});
+
+/* ==================================================================== *
+ * Email verification and password reset, end to end.                   *
+ *                                                                      *
+ * The real application and the real database; only the mail transport  *
+ * is replaced, by a recorder, so the test can read the link the person *
+ * would have been sent — the token exists nowhere else (the database   *
+ * holds only its hash).                                                *
+ * ==================================================================== */
+
+describe('Account emails (e2e)', () => {
+  let app: INestApplication;
+  let server: App;
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const email = `mail-${Date.now()}@puong.dev`;
+  const password = 'First-pass-1';
+  let oldSession = '';
+
+  const tokenFrom = (message: { text: string }): string => {
+    const match = /token=([\w-]+)/.exec(message.text);
+    if (match?.[1] === undefined) throw new Error('no token in the email');
+    return match[1];
+  };
+  const lastTo = (
+    address: string,
+    subject?: RegExp,
+  ): { to: string; subject: string; text: string } => {
+    const found = [...sent]
+      .reverse()
+      .find(
+        (message) =>
+          message.to === address &&
+          (subject === undefined || subject.test(message.subject)),
+      );
+    if (found === undefined) throw new Error(`no email was sent to ${address}`);
+    return found;
+  };
+  const settle = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 150));
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(MailService)
+      .useValue({
+        delivers: true,
+        send: (mail: {
+          to: string;
+          subject: string;
+          text: string;
+        }): Promise<boolean> => {
+          sent.push(mail);
+          return Promise.resolve(true);
+        },
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+        forbidUnknownValues: true,
+      }),
+    );
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    server = app.getHttpServer() as App;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('registering starts unverified and mails a verification link', async () => {
+    const response = await request(server)
+      .post('/api/auth/register')
+      .send({ email, displayName: 'Mail Tester', password });
+
+    expect(response.status).toBe(201);
+    expect(
+      json<{ user: { emailVerifiedAt: string | null } }>(response).user
+        .emailVerifiedAt,
+    ).toBeNull();
+    oldSession = (response.headers['set-cookie'] as unknown as string[])
+      .map((entry) => entry.split(';')[0])
+      .join('; ');
+
+    await settle();
+    const message = lastTo(email);
+    expect(message.subject).toMatch(/confirm/i);
+    expect(message.text).toContain('/verify-email?token=');
+  });
+
+  it('a wrong token is a 400 with the standard error body', async () => {
+    const response = await request(server)
+      .post('/api/auth/verify-email')
+      .send({ token: 'x'.repeat(43) });
+
+    expect(response.status).toBe(400);
+    expect(json<{ message: string[] }>(response).message[0]).toMatch(
+      /invalid or has expired/,
+    );
+  });
+
+  it('the emailed link confirms the address once, and only once', async () => {
+    const token = tokenFrom(lastTo(email));
+
+    await request(server)
+      .post('/api/auth/verify-email')
+      .send({ token })
+      .expect(204);
+
+    const me = await request(server)
+      .get('/api/auth/me')
+      .set('Cookie', oldSession)
+      .expect(200);
+    expect(
+      json<{ emailVerifiedAt: string | null }>(me).emailVerifiedAt,
+    ).not.toBeNull();
+
+    await request(server)
+      .post('/api/auth/verify-email')
+      .send({ token })
+      .expect(400);
+  });
+
+  it('forgot-password answers 202 for an unknown address and sends nothing', async () => {
+    const before = sent.length;
+
+    await request(server)
+      .post('/api/auth/forgot-password')
+      .send({ email: `nobody-${Date.now()}@puong.dev` })
+      .expect(202);
+    await settle();
+
+    expect(sent.length).toBe(before);
+  });
+
+  it('forgot-password answers 202 for a known address and mails a reset link', async () => {
+    await request(server)
+      .post('/api/auth/forgot-password')
+      .send({ email })
+      .expect(202);
+    await settle();
+
+    const message = lastTo(email);
+    expect(message.subject).toMatch(/reset/i);
+    expect(message.text).toContain('/reset-password?token=');
+  });
+
+  it('a too-short new password is refused and the link stays usable', async () => {
+    const token = tokenFrom(lastTo(email));
+
+    await request(server)
+      .post('/api/auth/reset-password')
+      .send({ token, password: 'short' })
+      .expect(400);
+
+    await request(server)
+      .post('/api/auth/reset-password')
+      .send({ token, password: 'Second-pass-2' })
+      .expect(204);
+  });
+
+  it('after a reset the old password is dead, the new one works, and the old session is revoked', async () => {
+    await request(server)
+      .post('/api/auth/login')
+      .send({ email, password })
+      .expect(401);
+    await request(server)
+      .post('/api/auth/login')
+      .send({ email, password: 'Second-pass-2' })
+      .expect(200);
+
+    await request(server)
+      .get('/api/auth/me')
+      .set('Cookie', oldSession)
+      .expect(401);
+  });
+
+  it('the same reset link cannot be used twice', async () => {
+    const token = tokenFrom(lastTo(email, /reset your/i));
+
+    await request(server)
+      .post('/api/auth/reset-password')
+      .send({ token, password: 'Third-pass-3' })
+      .expect(400);
+  });
+
+  it('resending verification needs a session', async () => {
+    await request(server).post('/api/auth/verify-email/resend').expect(401);
+  });
+});
+
+/* ==================================================================== *
+ * Changing a password, two-step login, and the invitation email.       *
+ *                                                                      *
+ * Real application, real database, mail recorded instead of sent. Each *
+ * test builds on the one before: one account walks the whole journey.  *
+ * ==================================================================== */
+
+describe('Account security (e2e)', () => {
+  let app: INestApplication;
+  let server: App;
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const email = `sec-${Date.now()}@puong.dev`;
+  const friend = `friend-${Date.now()}@puong.dev`;
+  let password = 'First-pass-1';
+  let cookie = '';
+  let seed = '';
+  let recovery: string[] = [];
+  let challenge = '';
+
+  const settle = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 150));
+  const cookieOf = (response: { headers: Record<string, unknown> }): string => {
+    const raw = response.headers['set-cookie'] as string[] | string | undefined;
+    const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+    return list.map((entry) => entry.split(';')[0]).join('; ');
+  };
+  const now = (): number => stepAt(Date.now());
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(MailService)
+      .useValue({
+        delivers: true,
+        send: (mail: {
+          to: string;
+          subject: string;
+          text: string;
+        }): Promise<boolean> => {
+          sent.push(mail);
+          return Promise.resolve(true);
+        },
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+        forbidUnknownValues: true,
+      }),
+    );
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    server = app.getHttpServer() as App;
+
+    const registered = await request(server)
+      .post('/api/auth/register')
+      .send({ email, displayName: 'Security Tester', password });
+    cookie = cookieOf(registered);
+    await request(server).post('/api/auth/register').send({
+      email: friend,
+      displayName: 'Friendly Cousin',
+      password: 'Friend-pass-1',
+    });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  describe('changing my password', () => {
+    it('needs the session', async () => {
+      await request(server)
+        .post('/api/auth/change-password')
+        .send({ currentPassword: password, newPassword: 'Second-pass-2' })
+        .expect(401);
+    });
+
+    it('a wrong current password is a 400, not a 401', async () => {
+      const response = await request(server)
+        .post('/api/auth/change-password')
+        .set('Cookie', cookie)
+        .send({
+          currentPassword: 'not-the-password',
+          newPassword: 'Second-pass-2',
+        });
+
+      expect(response.status).toBe(400);
+      expect(json<{ message: string[] }>(response).message[0]).toMatch(
+        /current password is not right/,
+      );
+    });
+
+    it('works, keeps this browser signed in, signs the old session out and sends an alert', async () => {
+      const old = cookie;
+      const response = await request(server)
+        .post('/api/auth/change-password')
+        .set('Cookie', old)
+        .send({ currentPassword: password, newPassword: 'Second-pass-2' });
+      expect(response.status).toBe(204);
+      cookie = cookieOf(response);
+      password = 'Second-pass-2';
+
+      await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', cookie)
+        .expect(200);
+      await request(server).get('/api/auth/me').set('Cookie', old).expect(401);
+
+      await settle();
+      const alert = [...sent]
+        .reverse()
+        .find((m) => m.to === email && /password was changed/i.test(m.subject));
+      expect(alert?.text).toContain('/forgot-password');
+    });
+
+    it('the old password is dead and the new one signs in', async () => {
+      await request(server)
+        .post('/api/auth/login')
+        .send({ email, password: 'First-pass-1' })
+        .expect(401);
+      await request(server)
+        .post('/api/auth/login')
+        .send({ email, password })
+        .expect(200);
+    });
+  });
+
+  describe('two-step login', () => {
+    it('setup returns a seed and an otpauth address', async () => {
+      const response = await request(server)
+        .post('/api/auth/2fa/setup')
+        .set('Cookie', cookie)
+        .expect(200);
+
+      const body = json<{ secret: string; otpauthUri: string }>(response);
+      expect(body.secret).toMatch(/^[A-Z2-7]{32}$/);
+      expect(body.otpauthUri).toContain(`secret=${body.secret}`);
+      seed = body.secret;
+    });
+
+    it('a wrong first code does not switch it on', async () => {
+      await request(server)
+        .post('/api/auth/2fa/enable')
+        .set('Cookie', cookie)
+        .send({ code: '000000' })
+        .expect(400);
+
+      const me = await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', cookie);
+      expect(
+        json<{ totpEnabledAt: string | null }>(me).totpEnabledAt,
+      ).toBeNull();
+    });
+
+    it('a right first code switches it on and returns eight recovery codes, once', async () => {
+      const response = await request(server)
+        .post('/api/auth/2fa/enable')
+        .set('Cookie', cookie)
+        .send({ code: codeForStep(seed, now()) })
+        .expect(200);
+
+      recovery = json<{ recoveryCodes: string[] }>(response).recoveryCodes;
+      expect(recovery).toHaveLength(8);
+
+      const me = await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', cookie);
+      const body = json<Record<string, unknown>>(me);
+      expect(body.totpEnabledAt).not.toBeNull();
+      expect(JSON.stringify(body)).not.toContain(seed);
+    });
+
+    it('a correct password now earns a challenge and NO cookie', async () => {
+      const response = await request(server)
+        .post('/api/auth/login')
+        .send({ email, password });
+
+      expect(response.status).toBe(200);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      const body = json<{
+        twoFactorRequired: boolean;
+        challenge: string;
+        user?: unknown;
+      }>(response);
+      expect(body.twoFactorRequired).toBe(true);
+      expect(body.user).toBeUndefined();
+      challenge = body.challenge;
+    });
+
+    it('the challenge is not a session — put in the cookie jar it opens nothing', async () => {
+      await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', `puong_session=${challenge}`)
+        .expect(401);
+    });
+
+    it('a wrong code is a 401 and leaves no session', async () => {
+      const response = await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code: '000000' });
+
+      expect(response.status).toBe(401);
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('the right code signs in — and the same code cannot be used again', async () => {
+      /* The enrolment used the current 30-second step; the next one is also
+         inside the accepted window, and is newer than the one used. */
+      const code = codeForStep(seed, now() + 1);
+
+      const response = await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code });
+      expect(response.status).toBe(200);
+      const session = cookieOf(response);
+      await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', session)
+        .expect(200);
+
+      await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code })
+        .expect(401);
+    });
+
+    it('a recovery code signs in once and is then used up', async () => {
+      const code = recovery[0];
+
+      await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code })
+        .expect(200);
+      await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code })
+        .expect(401);
+    });
+
+    it('new recovery codes need the password and a code, and kill the old ones', async () => {
+      const wrong = await request(server)
+        .post('/api/auth/2fa/recovery-codes')
+        .set('Cookie', cookie)
+        .send({ password: 'wrong-password', code: recovery[2] });
+      expect(wrong.status).toBe(400);
+
+      const response = await request(server)
+        .post('/api/auth/2fa/recovery-codes')
+        .set('Cookie', cookie)
+        .send({ password, code: recovery[2] })
+        .expect(200);
+      const fresh = json<{ recoveryCodes: string[] }>(response).recoveryCodes;
+      expect(fresh).toHaveLength(8);
+
+      // an old, unused one no longer works
+      await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code: recovery[3] })
+        .expect(401);
+      // a new one does
+      await request(server)
+        .post('/api/auth/2fa/verify')
+        .send({ challenge, code: fresh[0] })
+        .expect(200);
+      recovery = fresh;
+    });
+
+    it('turning it off needs the password and a code', async () => {
+      await request(server)
+        .post('/api/auth/2fa/disable')
+        .set('Cookie', cookie)
+        .send({ password: 'wrong-password', code: recovery[1] })
+        .expect(400);
+
+      await request(server)
+        .post('/api/auth/2fa/disable')
+        .set('Cookie', cookie)
+        .send({ password, code: recovery[1] })
+        .expect(204);
+
+      const login = await request(server)
+        .post('/api/auth/login')
+        .send({ email, password });
+      expect(json<{ user?: { id: string } }>(login).user?.id).toBeDefined();
+      expect(login.headers['set-cookie']).toBeDefined();
+    });
+  });
+
+  describe('the invitation email', () => {
+    it('tells the invitee who invited them and where to answer', async () => {
+      const login = await request(server)
+        .post('/api/auth/login')
+        .send({ email, password });
+      const session = cookieOf(login);
+      const tree = await request(server)
+        .post('/api/trees')
+        .set('Cookie', session)
+        .send({ name: 'Cousins Club' })
+        .expect(201);
+      const treeId = json<{ id: string }>(tree).id;
+
+      await request(server)
+        .post(`/api/trees/${treeId}/members`)
+        .set('Cookie', session)
+        .send({ email: friend, role: 'VIEWER' })
+        .expect(201);
+      await settle();
+
+      const message = [...sent]
+        .reverse()
+        .find((m) => m.to === friend && /invited you/.test(m.subject));
+      expect(message?.subject).toBe(
+        'Security Tester invited you to “Cousins Club” on Puong',
+      );
+      expect(message?.text).toContain('as a viewer');
+
+      await request(server)
+        .delete(`/api/trees/${treeId}`)
+        .set('Cookie', session)
+        .expect(204);
+    });
+  });
+
+  describe('the new sign-in alert', () => {
+    const agent = (name: string): string =>
+      `Mozilla/5.0 (${name}) AppleWebKit/537.36 Chrome/126.0 Safari/537.36`;
+
+    it('stays quiet for a device it knows and speaks up for a new one', async () => {
+      const login = (ua: string) =>
+        request(server)
+          .post('/api/auth/login')
+          .set('User-Agent', ua)
+          .send({ email: friend, password: 'Friend-pass-1' })
+          .expect(200);
+
+      await login(agent('Windows NT 10.0; Win64; x64'));
+      await login(agent('Windows NT 10.0; Win64; x64'));
+      await settle();
+      const before = sent.filter(
+        (m) => m.to === friend && /New sign-in/.test(m.subject),
+      ).length;
+
+      await login(agent('Macintosh; Intel Mac OS X 10_15_7'));
+      await settle();
+      const alerts = sent.filter(
+        (m) => m.to === friend && /New sign-in/.test(m.subject),
+      );
+      expect(alerts.length).toBe(before + 1);
+      expect(alerts[alerts.length - 1]?.text).toContain('Chrome on macOS');
+    });
+  });
+
+  describe('language', () => {
+    it('is remembered, and the emails follow it', async () => {
+      const login = await request(server)
+        .post('/api/auth/login')
+        .send({ email: friend, password: 'Friend-pass-1' });
+      const session = cookieOf(login);
+
+      await request(server)
+        .post('/api/auth/locale')
+        .set('Cookie', session)
+        .send({ locale: 'km' })
+        .expect(204);
+      const me = await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', session);
+      expect(json<{ locale: string }>(me).locale).toBe('km');
+
+      await request(server)
+        .post('/api/auth/locale')
+        .set('Cookie', session)
+        .send({ locale: 'fr' })
+        .expect(400);
+
+      await request(server)
+        .post('/api/auth/forgot-password')
+        .send({ email: friend })
+        .expect(202);
+      await settle();
+      const reset = [...sent].reverse().find((m) => m.to === friend);
+      expect(reset?.subject).toBe('កំណត់ពាក្យសម្ងាត់ Puong របស់អ្នកឡើងវិញ');
+    });
+
+    it('registration can start in Khmer', async () => {
+      const address = `km-${Date.now()}@puong.dev`;
+      await request(server)
+        .post('/api/auth/register')
+        .send({
+          email: address,
+          displayName: 'Khmer Cousin',
+          password: 'Khmer-pass-1',
+          locale: 'km',
+        })
+        .expect(201);
+      await settle();
+
+      expect(sent.find((m) => m.to === address)?.subject).toBe(
+        'បញ្ជាក់អ៊ីមែលរបស់អ្នកសម្រាប់ Puong',
+      );
+    });
+  });
+
+  describe('deleting my account', () => {
+    const address = `leaver-${Date.now()}@puong.dev`;
+    let session = '';
+    let ownerCookie = '';
+    let treeId = '';
+    let personId = '';
+
+    beforeAll(async () => {
+      const reg = await request(server).post('/api/auth/register').send({
+        email: address,
+        displayName: 'Leaving Cousin',
+        password: 'Leaver-pass-1',
+      });
+      session = cookieOf(reg);
+      const owner = await request(server)
+        .post('/api/auth/login')
+        .send({ email, password });
+      ownerCookie = cookieOf(owner);
+      const tree = await request(server)
+        .post('/api/trees')
+        .set('Cookie', ownerCookie)
+        .send({ name: 'Leaver Tree' })
+        .expect(201);
+      treeId = json<{ id: string }>(tree).id;
+      const invited = await request(server)
+        .post(`/api/trees/${treeId}/members`)
+        .set('Cookie', ownerCookie)
+        .send({ email: address, role: 'CONTRIBUTOR' })
+        .expect(201);
+      await request(server)
+        .patch(`/api/memberships/${json<{ id: string }>(invited).id}`)
+        .set('Cookie', session)
+        .send({ status: 'ACTIVE' })
+        .expect(200);
+      const person = await request(server)
+        .post(`/api/trees/${treeId}/people`)
+        .set('Cookie', session)
+        .send({ fullName: 'Added By Leaver' })
+        .expect(201);
+      personId = json<{ id: string }>(person).id;
+    });
+
+    it('needs the right password', async () => {
+      await request(server)
+        .post('/api/auth/delete-account')
+        .set('Cookie', session)
+        .send({ password: 'wrong-password' })
+        .expect(400);
+    });
+
+    it('is refused with a 409 while the member owns a tree', async () => {
+      const mine = await request(server)
+        .post('/api/trees')
+        .set('Cookie', session)
+        .send({ name: 'Still Mine' })
+        .expect(201);
+      const mineId = json<{ id: string }>(mine).id;
+
+      const response = await request(server)
+        .post('/api/auth/delete-account')
+        .set('Cookie', session)
+        .send({ password: 'Leaver-pass-1' });
+      expect(response.status).toBe(409);
+      expect(json<{ message: string[] }>(response).message[0]).toContain(
+        'Still Mine',
+      );
+
+      await request(server)
+        .delete(`/api/trees/${mineId}`)
+        .set('Cookie', session)
+        .expect(204);
+    });
+
+    it('then works: the account is gone, the family record stays under the owner', async () => {
+      const response = await request(server)
+        .post('/api/auth/delete-account')
+        .set('Cookie', session)
+        .send({ password: 'Leaver-pass-1' });
+      expect(response.status).toBe(204);
+
+      await request(server)
+        .get('/api/auth/me')
+        .set('Cookie', session)
+        .expect(401);
+      await request(server)
+        .post('/api/auth/login')
+        .send({ email: address, password: 'Leaver-pass-1' })
+        .expect(401);
+
+      const people = await request(server)
+        .get(`/api/trees/${treeId}/people`)
+        .set('Cookie', ownerCookie);
+      expect(JSON.stringify(json<unknown>(people))).toContain(personId);
+
+      await request(server)
+        .delete(`/api/trees/${treeId}`)
+        .set('Cookie', ownerCookie)
+        .expect(204);
     });
   });
 });

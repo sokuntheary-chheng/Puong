@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { AsyncState } from '../stores/asyncState';
+import BearScene from './BearScene.vue';
 
 /**
  * Renders one asynchronous value, whatever state it is in.
@@ -18,14 +20,23 @@ import type { AsyncState } from '../stores/asyncState';
  * different things in different places: no trees, no people in this tree,
  * no memories for this person, no search results.
  */
-const props = defineProps<{
-  state: AsyncState<unknown>;
-  empty?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    state: AsyncState<unknown>;
+    empty?: boolean;
+    /** Which scene the empty state shows: the bear inviting you to begin
+        ('invite'), holding a photograph ('memories'), asleep ('moon'), or
+        nothing ('none' — the slot draws its own picture). */
+    art?: 'sapling' | 'memories' | 'moon' | 'search' | 'none';
+  }>(),
+  { empty: false, art: 'moon' },
+);
 
 const emit = defineEmits<{
   retry: [];
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -40,11 +51,12 @@ const emit = defineEmits<{
     aria-live="polite"
   >
     <slot name="loading">
-      <span
-        class="async__mark"
-        aria-hidden="true"
-      >◦</span>
-      Loading…
+      <BearScene
+        class="async__travel"
+        pose="travel"
+        :size="64"
+      />
+      <span>{{ t('asyncState.loading') }}</span>
     </slot>
   </div>
 
@@ -53,12 +65,17 @@ const emit = defineEmits<{
     class="async async--error"
     role="alert"
   >
+    <BearScene
+      class="async__bear"
+      pose="sad"
+      :size="140"
+    />
     <slot
       name="error"
       :error="props.state.error"
     >
       <p class="async__title">
-        Something went wrong.
+        {{ t('asyncState.error') }}
       </p>
       <p class="async__detail">
         {{ props.state.error }}
@@ -67,7 +84,7 @@ const emit = defineEmits<{
         type="button"
         @click="emit('retry')"
       >
-        Try again
+        {{ t('common.tryAgain') }}
       </button>
     </slot>
   </div>
@@ -78,8 +95,14 @@ const emit = defineEmits<{
     v-else
     class="async async--empty"
   >
+    <BearScene
+      v-if="props.art !== 'none'"
+      class="async__bear"
+      :pose="props.art"
+      :size="200"
+    />
     <slot name="empty">
-      <p>There is nothing here yet.</p>
+      <p>{{ t('asyncState.empty') }}</p>
     </slot>
   </div>
 </template>
@@ -93,21 +116,49 @@ const emit = defineEmits<{
 }
 
 .async--loading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   color: var(--text-muted);
+}
+
+.async--error,
+.async--empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 1.75rem 1.25rem;
+  text-align: center;
 }
 
 .async--error {
-  border-left: 3px solid var(--danger);
+  border-top: 3px solid var(--danger);
 }
 
 .async--empty {
-  border-left: 3px solid var(--border);
   color: var(--text-muted);
 }
 
-.async__mark {
-  display: inline-block;
-  margin-right: 0.25rem;
+.async--empty :deep(p) {
+  max-width: 34rem;
+}
+
+.async__bear {
+  margin-bottom: 0.25rem;
+}
+
+.async__travel {
+  animation: async-bob 1.1s ease-in-out infinite;
+}
+
+@keyframes async-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
 }
 
 .async__title {

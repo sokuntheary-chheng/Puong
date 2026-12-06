@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
+import { MailModule } from './mail/mail.module';
 import { MemoriesModule } from './memories/memories.module';
 import { MembershipsModule } from './memberships/memberships.module';
 import { PeopleModule } from './people/people.module';
@@ -56,6 +57,7 @@ import { UsersModule } from './users/users.module';
     /* AuthModule next, and global: it registers the `APP_GUARD` that every
        module below is protected by, so the dependency reads in the order the
        request is checked — rate, session, tree role, handler. */
+    MailModule,
     AuthModule,
     UsersModule,
     TreesModule,
